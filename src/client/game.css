@@ -616,6 +616,63 @@ button {
   z-index: 2;
 }
 
+.steps {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.step-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #34b0a2, var(--teal-deep));
+  color: #fff;
+  box-shadow: var(--shadow-s);
+}
+
+.step-icon .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.step-icon b {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--coral);
+  font-size: 13px;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.step strong {
+  font-family: var(--display);
+  font-size: 17px;
+}
+
+.step p {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
 /* Passport: seven days of marks (RR-ENG-004). */
 .passport {
   display: grid;

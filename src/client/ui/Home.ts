@@ -228,6 +228,9 @@ export class Home {
 
     const recap = this.recapCard(b);
     if (recap) right.append(recap);
+    const fresh = !b.passport.some((d) => d.mark !== 'NONE');
+    if (fresh && b.personal?.status !== 'COMPLETED')
+      right.append(this.stepsCard());
     if (b.user.signedIn) right.append(this.passportCard(b));
     if (b.user.isModerator) {
       right.append(
@@ -421,7 +424,7 @@ export class Home {
         class: `btn-big btn-wide ${kind === 'teal' ? 'btn-teal' : ''}`,
       });
     const training = button(
-      'Try a training parcel',
+      'Training parcel',
       'secondary',
       () => this.hooks.onTraining(),
       { icon: 'practice' }
@@ -543,6 +546,54 @@ export class Home {
       h('div', { class: 'row' }, training)
     );
     return block;
+  }
+
+  /** Three steps for newcomers: catch, send, come back. */
+  private stepsCard(): HTMLElement {
+    const step = (
+      n: number,
+      glyph: Parameters<typeof icon>[0],
+      title: string,
+      text: string
+    ) =>
+      h(
+        'li',
+        { class: 'step' },
+        h(
+          'span',
+          { class: 'step-icon' },
+          icon(glyph),
+          h('b', { text: String(n) })
+        ),
+        h('div', {}, h('strong', { text: title }), h('p', { text }))
+      );
+    return h(
+      'article',
+      { class: 'card' },
+      h('p', { class: 'eyebrow', text: 'How the relay works' }),
+      h(
+        'ol',
+        { class: 'steps' },
+        step(
+          1,
+          'parcel',
+          'Catch',
+          'Place the net and pick soft or firm. Three tries on one parcel.'
+        ),
+        step(
+          2,
+          'send',
+          'Send it on',
+          'Choose one of nine certified launches for the next player.'
+        ),
+        step(
+          3,
+          'route',
+          'Come back',
+          'Watch your stamp travel. Twelve safe hands deliver it.'
+        )
+      )
+    );
   }
 
   private recapCard(b: BootstrapResponse): HTMLElement | null {
