@@ -105,7 +105,7 @@ export const pathSvg = (
   return svg;
 };
 
-export type ButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger' | 'teal';
 
 export const button = (
   text: string,
