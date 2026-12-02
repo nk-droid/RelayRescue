@@ -58,12 +58,16 @@ const adapted: RedisLike = {
   watch: async (...keys) => {
     const txn = await redis.watch(...keys);
     let queued = 0;
+    let started = false;
     const q = async (task: Promise<unknown>): Promise<void> => {
       queued += 1;
       await task;
     };
     const tx: Tx = {
-      multi: () => txn.multi(),
+      multi: async () => {
+        started = true;
+        await txn.multi();
+      },
       exec: async () => {
         try {
           const replies: unknown = await txn.exec();
@@ -73,7 +77,10 @@ const adapted: RedisLike = {
           return false;
         }
       },
-      discard: () => txn.discard(),
+      // DISCARD needs MULTI first; before that, just drop the watch.
+      discard: async () => {
+        await (started ? txn.discard() : txn.unwatch()).catch(() => undefined);
+      },
       set: (key, value) => q(txn.set(key, value)),
       del: (...k) => q(txn.del(...k)),
       expire: (key, seconds) => q(txn.expire(key, seconds)),
