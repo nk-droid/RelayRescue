@@ -1,0 +1,1188 @@
+import * as Phaser from 'phaser';
+import type { StampStyle } from '../../shared/api.ts';
+import { TENSION_MAX } from '../../shared/core/constants.ts';
+import { flightPath } from '../../shared/core/engine.ts';
+import type {
+  CatchOutcome,
+  CatchSetup,
+  IncomingVector,
+  LaunchChoice,
+  MaterialId,
+} from '../../shared/core/types.ts';
+import type { ThemeId } from '../../shared/manifest.ts';
+import { makeLayout, type Layout } from './layout.ts';
+import {
+  paintBackdrop,
+  paintConfetti,
+  paintDot,
+  paintGlow,
+  paintLauncher,
+  paintParcel,
+  paintSpark,
+  paintVignette,
+} from './paint.ts';
+
+/**
+ * Draws the workshop. It never decides an outcome: the shared engine does,
+ * and every animation here only shows a result it was handed (RR-SCOPE-002).
+ */
+
+export type RoomLook = {
+  theme: ThemeId;
+  material: MaterialId;
+  netWidth: number;
+  radius: number;
+  incoming: IncomingVector;
+  windAx: number;
+  stamps: StampStyle[];
+};
+
+export type CatcherView = { x: number; y: number; tension: number };
+type Pt = { x: number; y: number };
+
+const D = {
+  backdrop: 0,
+  glow: 1,
+  dust: 2,
+  arcs: 3,
+  pipe: 4,
+  launcher: 5,
+  ghost: 8,
+  catcher: 10,
+  guide: 11,
+  shadow: 12,
+  trail: 13,
+  parcel: 14,
+  net: 15,
+  handle: 16,
+  fx: 20,
+  vignette: 30,
+};
+
+const TEAL = 0x238f84;
+const TEAL_DEEP = 0x1b6f67;
+const TEAL_LIGHT = 0x7fd6c9;
+const CREAM = 0xfff4d8;
+const CORAL = 0xe97860;
+const GOLD = 0xf2bd55;
+const WOOD = 0x8a5634;
+const WOOD_LIGHT = 0xc98a55;
+const INK = 0x243c42;
+
+const PARCEL_TEX = 256;
+
+/** Graphics only reads x and y from its points. */
+const vecs = (pts: Pt[]): Phaser.Math.Vector2[] =>
+  pts as unknown as Phaser.Math.Vector2[];
+const PARALLAX = 10;
+
+export class Room extends Phaser.Scene {
+  reducedMotion = false;
+  layout: Layout = makeLayout(400, 600, 1);
+  /** Called every frame before drawing, with milliseconds elapsed. */
+  tick: ((ms: number) => void) | null = null;
+
+  private markReady: () => void = () => undefined;
+  readonly ready = new Promise<void>((resolve) => {
+    this.markReady = resolve;
+  });
+
+  private look: RoomLook | null = null;
+  private backdrop: Phaser.GameObjects.Image | null = null;
+  private glow: Phaser.GameObjects.Image | null = null;
+  private vignette: Phaser.GameObjects.Image | null = null;
+  private launcher: Phaser.GameObjects.Image | null = null;
+  private parcel: Phaser.GameObjects.Image | null = null;
+  private shadow: Phaser.GameObjects.Image | null = null;
+  private handle: Phaser.GameObjects.Image | null = null;
+  private gfxCatcher: Phaser.GameObjects.Graphics | null = null;
+  private gfxNet: Phaser.GameObjects.Graphics | null = null;
+  private gfxGuide: Phaser.GameObjects.Graphics | null = null;
+  private gfxGhost: Phaser.GameObjects.Graphics | null = null;
+  private gfxTrail: Phaser.GameObjects.Graphics | null = null;
+  private gfxArcs: Phaser.GameObjects.Graphics | null = null;
+  private gfxPipe: Phaser.GameObjects.Graphics | null = null;
+  private gfxCrack: Phaser.GameObjects.Graphics | null = null;
+  private sparks: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private dust: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private puffs: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private confetti: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private motes: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  private wind: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+
+  private catcher: CatcherView = { x: 0.5, y: 0.34, tension: 8 };
+  private ghost: CatcherView | null = null;
+  private grabbed = false;
+  private netDepth = 0;
+  private netWobble = 0;
+  private guideOn = true;
+  private catcherVisible = true;
+  private parcelAt: Pt | null = null;
+  private parcelSpin = 0;
+  private trail: Pt[] = [];
+  private faint: Pt[] = [];
+  private launcherAngle = 0;
+  private clock = 0;
+  private busy: Phaser.Tweens.Tween[] = [];
+
+  constructor() {
+    super('Room');
+  }
+
+  preload(): void {
+    for (const m of ['padded', 'porcelain', 'heavy']) {
+      this.load.svg(`art-${m}`, `/assets/parcel-${m}.svg`, {
+        width: PARCEL_TEX,
+        height: PARCEL_TEX,
+      });
+    }
+  }
+
+  create(): void {
+    const r = this.layout.ratio;
+    this.makeCanvas('dot', 32, (c) => paintDot(c, 'rgba(255,255,255,1)'));
+    this.makeCanvas('spark', 24, paintSpark);
+    this.makeCanvas('confetti', 12, paintConfetti);
+    this.makeCanvas('handle', 64, (c) => this.paintHandle(c));
+    const launcher = this.textures.createCanvas('launcher', 240, 90);
+    if (launcher) {
+      paintLauncher(launcher.getCanvas());
+      launcher.refresh();
+    }
+    this.gfxPipe = this.add.graphics().setDepth(D.pipe);
+    this.launcher = this.add
+      .image(0, 0, 'launcher')
+      .setDepth(D.launcher)
+      .setOrigin(0.93, 0.5);
+    this.gfxArcs = this.add.graphics().setDepth(D.arcs);
+    this.gfxGhost = this.add.graphics().setDepth(D.ghost);
+    this.gfxCatcher = this.add.graphics().setDepth(D.catcher);
+    this.gfxGuide = this.add.graphics().setDepth(D.guide);
+    this.gfxTrail = this.add.graphics().setDepth(D.trail);
+    this.gfxNet = this.add.graphics().setDepth(D.net);
+    this.gfxCrack = this.add.graphics().setDepth(D.parcel + 1);
+    this.shadow = this.add
+      .image(0, 0, 'dot')
+      .setDepth(D.shadow)
+      .setTint(0x241408)
+      .setAlpha(0.35);
+    this.parcel = this.add
+      .image(0, 0, 'dot')
+      .setDepth(D.parcel)
+      .setOrigin(0.5, 0.55)
+      .setVisible(false);
+    this.handle = this.add.image(0, 0, 'handle').setDepth(D.handle);
+    try {
+      this.handle.enableFilters();
+      this.handle.filters?.internal.addGlow(GOLD, 3, 0, 1, false, 8, 6);
+    } catch {
+      // Filters are a WebGL nicety; the handle reads fine without one.
+    }
+    this.sparks = this.add
+      .particles(0, 0, 'spark', {
+        emitting: false,
+        speed: { min: 60 * r, max: 220 * r },
+        angle: { min: 200, max: 340 },
+        lifespan: { min: 500, max: 900 },
+        scale: { start: 0.9 * r, end: 0 },
+        gravityY: 260 * r,
+        tint: [GOLD, CREAM, TEAL_LIGHT],
+        blendMode: Phaser.BlendModes.ADD,
+      })
+      .setDepth(D.fx);
+    this.puffs = this.add
+      .particles(0, 0, 'dot', {
+        emitting: false,
+        speed: { min: 20 * r, max: 90 * r },
+        angle: { min: 180, max: 360 },
+        lifespan: { min: 400, max: 800 },
+        scale: { start: 0.5 * r, end: 1.6 * r },
+        alpha: { start: 0.55, end: 0 },
+        tint: [0xe8d3ad, 0xd9bf94, CREAM],
+      })
+      .setDepth(D.fx);
+    this.dust = this.puffs;
+    this.confetti = this.add
+      .particles(0, 0, 'confetti', {
+        emitting: false,
+        speed: { min: 120 * r, max: 360 * r },
+        angle: { min: 220, max: 320 },
+        lifespan: { min: 1100, max: 1800 },
+        scale: { min: 0.8 * r, max: 1.5 * r },
+        rotate: { min: 0, max: 360 },
+        gravityY: 380 * r,
+        tint: [CORAL, GOLD, TEAL, CREAM, 0x7d6bb8],
+      })
+      .setDepth(D.fx);
+    this.scale.on('resize', () => this.relayout());
+    this.markReady();
+  }
+
+  private makeCanvas(
+    key: string,
+    size: number,
+    paint: (c: HTMLCanvasElement) => void
+  ): void {
+    const tex = this.textures.createCanvas(key, size, size);
+    if (!tex) return;
+    paint(tex.getCanvas());
+    tex.refresh();
+  }
+
+  private paintHandle(canvas: HTMLCanvasElement): void {
+    const c = canvas.getContext('2d');
+    if (!c) return;
+    const s = canvas.width;
+    const g = c.createRadialGradient(
+      s * 0.42,
+      s * 0.38,
+      2,
+      s / 2,
+      s / 2,
+      s * 0.44
+    );
+    g.addColorStop(0, '#FFF1C2');
+    g.addColorStop(0.55, '#F2BD55');
+    g.addColorStop(1, '#B9822F');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(s / 2, s / 2, s * 0.42, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#7A4A22';
+    c.beginPath();
+    c.arc(s / 2, s / 2, s * 0.17, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(122,74,34,0.6)';
+    c.lineWidth = s * 0.04;
+    for (let i = 0; i < 4; i += 1) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      c.beginPath();
+      c.moveTo(s / 2 + Math.cos(a) * s * 0.24, s / 2 + Math.sin(a) * s * 0.24);
+      c.lineTo(s / 2 + Math.cos(a) * s * 0.36, s / 2 + Math.sin(a) * s * 0.36);
+      c.stroke();
+    }
+  }
+
+  // ------------------------------------------------------------- layout
+
+  /** Re-measures and repaints everything that depends on size. */
+  relayout(): void {
+    const ratio = this.layout.ratio;
+    this.layout = makeLayout(this.scale.width, this.scale.height, ratio);
+    this.repaint();
+  }
+
+  setRatio(ratio: number): void {
+    this.layout = makeLayout(this.scale.width, this.scale.height, ratio);
+  }
+
+  setLook(look: RoomLook): void {
+    this.look = look;
+    this.repaint();
+  }
+
+  private canvasTexture(
+    key: string,
+    w: number,
+    h: number
+  ): Phaser.Textures.CanvasTexture | null {
+    if (this.textures.exists(key)) {
+      const t = this.textures.get(key) as Phaser.Textures.CanvasTexture;
+      if (t.width === w && t.height === h) return t;
+      this.textures.remove(key);
+    }
+    return this.textures.createCanvas(key, w, h);
+  }
+
+  private repaint(): void {
+    if (!this.look || !this.sys.isActive()) return;
+    const L = this.layout;
+    const side = this.look.incoming.vx0 >= 0 ? 'left' : 'right';
+    const m = Math.round(PARALLAX * L.ratio);
+    const wide = {
+      ...L,
+      w: L.w + m * 2,
+      ox: L.ox + m,
+      x: (wx: number) => L.x(wx) + m,
+    };
+    const back = this.canvasTexture(
+      'backdrop',
+      Math.round(L.w + m * 2),
+      Math.round(L.h)
+    );
+    if (back) {
+      paintBackdrop(back.getCanvas(), wide, this.look.theme, side);
+      back.refresh();
+      if (!this.backdrop)
+        this.backdrop = this.add.image(0, 0, 'backdrop').setDepth(D.backdrop);
+      this.backdrop.setTexture('backdrop').setOrigin(0, 0).setPosition(-m, 0);
+    }
+    const glow = this.canvasTexture('glow', Math.round(L.w), Math.round(L.h));
+    if (glow) {
+      paintGlow(glow.getCanvas(), L, this.look.theme);
+      glow.refresh();
+      if (!this.glow) {
+        this.glow = this.add
+          .image(0, 0, 'glow')
+          .setDepth(D.glow)
+          .setBlendMode(Phaser.BlendModes.ADD);
+      }
+      this.glow.setTexture('glow').setOrigin(0, 0);
+    }
+    const vig = this.canvasTexture(
+      'vignette',
+      Math.round(L.w),
+      Math.round(L.h)
+    );
+    if (vig) {
+      paintVignette(vig.getCanvas(), L);
+      vig.refresh();
+      if (!this.vignette)
+        this.vignette = this.add.image(0, 0, 'vignette').setDepth(D.vignette);
+      this.vignette.setTexture('vignette').setOrigin(0, 0);
+    }
+    this.paintParcelTexture();
+    this.placeLauncher(this.look.incoming);
+    this.startAmbience();
+    this.draw();
+  }
+
+  private paintParcelTexture(): void {
+    if (!this.look) return;
+    const tex = this.canvasTexture('parcel', PARCEL_TEX, PARCEL_TEX);
+    if (!tex) return;
+    const key = `art-${this.look.material}`;
+    const art = this.textures.exists(key)
+      ? (this.textures.get(key).getSourceImage() as CanvasImageSource)
+      : null;
+    paintParcel(tex.getCanvas(), art, this.look.material, this.look.stamps);
+    tex.refresh();
+    this.parcel?.setTexture('parcel');
+    const size = this.layout.len(this.look.radius * 3.3);
+    this.parcel?.setDisplaySize(size, size);
+  }
+
+  /** Adds earlier stamps to the flying parcel's art. */
+  setStamps(stamps: StampStyle[]): void {
+    if (!this.look) return;
+    this.look = { ...this.look, stamps };
+    this.paintParcelTexture();
+  }
+
+  private startAmbience(): void {
+    const L = this.layout;
+    const r = L.ratio;
+    this.motes?.destroy();
+    this.wind?.destroy();
+    this.motes = null;
+    this.wind = null;
+    if (this.reducedMotion || !this.look) return;
+    this.motes = this.add
+      .particles(0, 0, 'dot', {
+        x: { min: L.x(0.3), max: L.x(0.75) },
+        y: { min: L.y(0.85), max: L.y(0.1) },
+        lifespan: 6000,
+        frequency: 260,
+        speedX: { min: -6 * r, max: 6 * r },
+        speedY: { min: -4 * r, max: 5 * r },
+        scale: { min: 0.06 * r, max: 0.14 * r },
+        alpha: { start: 0, end: 0, ease: 'Sine.easeInOut' },
+        tint: 0xfff4d8,
+        blendMode: Phaser.BlendModes.ADD,
+      })
+      .setDepth(D.dust);
+    this.motes.setParticleAlpha({
+      onEmit: () => 0.5,
+      onUpdate: (_p, _k, t) => Math.sin(t * Math.PI) * 0.55,
+    });
+    if (this.look.windAx !== 0) {
+      const dir = Math.sign(this.look.windAx);
+      this.wind = this.add
+        .particles(0, 0, 'dot', {
+          x: dir > 0 ? L.x(-0.05) : L.x(1.05),
+          y: { min: L.y(0.95), max: L.y(0.25) },
+          lifespan: 2400,
+          frequency: 180,
+          speedX: { min: dir * 160 * r, max: dir * 260 * r },
+          scaleX: { start: 1.2 * r, end: 0.4 * r },
+          scaleY: 0.06 * r,
+          alpha: { start: 0.35, end: 0 },
+          tint: 0xffffff,
+        })
+        .setDepth(D.dust);
+    }
+  }
+
+  private placeLauncher(incoming: IncomingVector): void {
+    const L = this.layout;
+    if (!this.launcher || !this.gfxPipe) return;
+    this.launcherAngle = Math.atan2(-incoming.vy0, incoming.vx0);
+    const x = L.x(incoming.x0);
+    const y = L.y(incoming.y0);
+    const len = L.len(0.17);
+    this.launcher
+      .setPosition(x, y)
+      .setRotation(this.launcherAngle)
+      .setDisplaySize(len, len * 0.375);
+    // The pneumatic tube from the previous station.
+    const back = {
+      x: x - Math.cos(this.launcherAngle) * len * 0.85,
+      y: y - Math.sin(this.launcherAngle) * len * 0.85,
+    };
+    const g = this.gfxPipe;
+    g.clear();
+    const w = L.len(0.03);
+    for (const [width, color, alpha] of [
+      [w * 1.25, 0x3b2414, 0.35],
+      [w, 0xb9822f, 1],
+      [w * 0.55, 0xf2bd55, 1],
+      [w * 0.18, 0xfff1c2, 0.8],
+    ] as const) {
+      g.lineStyle(width, color, alpha);
+      g.beginPath();
+      g.moveTo(back.x, back.y);
+      g.lineTo(back.x, Math.max(0, L.y(1.05)));
+      g.lineTo(back.x, -10);
+      g.strokePath();
+    }
+    g.fillStyle(0x8a5634, 1);
+    g.fillRoundedRect(
+      back.x - w * 1.1,
+      back.y - w * 0.9,
+      w * 2.2,
+      w * 1.8,
+      w * 0.4
+    );
+  }
+
+  // ------------------------------------------------------------ state in
+
+  setCatcher(c: CatcherView, grabbed = false): void {
+    this.catcher = c;
+    this.grabbed = grabbed;
+  }
+
+  setCatcherVisible(on: boolean): void {
+    this.catcherVisible = on;
+  }
+
+  setGhost(c: CatcherView | null): void {
+    this.ghost = c;
+  }
+
+  setGuide(on: boolean): void {
+    this.guideOn = on;
+  }
+
+  /** The parcel's world position, or null to hide it. */
+  setParcel(p: Pt | null, spin = 0): void {
+    this.parcelAt = p;
+    this.parcelSpin = spin;
+    if (p && !this.reducedMotion) {
+      this.trail.push({ ...p });
+      if (this.trail.length > 14) this.trail.shift();
+    }
+  }
+
+  clearTrail(): void {
+    this.trail = [];
+  }
+
+  /** The faint incoming trail: direction, never the landing spot. */
+  setFaintTrail(points: Pt[]): void {
+    this.faint = points;
+  }
+
+  resetNet(): void {
+    this.busy.forEach((t) => t.stop());
+    this.busy = [];
+    this.netDepth = 0;
+    this.netWobble = 0;
+    this.gfxCrack?.clear();
+    this.parcel?.setAlpha(1).setScale(this.parcel.scaleX, this.parcel.scaleY);
+    if (this.look) this.paintParcelTexture();
+  }
+
+  /** Puts the parcel back at the launcher muzzle, ready to fly. */
+  parcelAtLauncher(): void {
+    if (!this.look) return;
+    this.resetNet();
+    this.clearTrail();
+    this.setParcel({ x: this.look.incoming.x0, y: this.look.incoming.y0 });
+  }
+
+  // -------------------------------------------------------------- frame
+
+  override update(_time: number, delta: number): void {
+    this.clock += delta;
+    this.tick?.(delta);
+    this.draw();
+  }
+
+  private draw(): void {
+    const L = this.layout;
+    if (!this.look) return;
+    if (this.backdrop && !this.reducedMotion) {
+      const m = PARALLAX * L.ratio;
+      this.backdrop.x = -m - (this.catcher.x - 0.5) * m * 1.4;
+    }
+    if (this.glow && !this.reducedMotion) {
+      this.glow.setAlpha(0.88 + Math.sin(this.clock / 900) * 0.08);
+    }
+    this.drawTrail();
+    this.drawGhost();
+    this.drawCatcher();
+    this.drawParcel();
+  }
+
+  private netAnchors(
+    c: CatcherView,
+    depth: number
+  ): { ax: number; ay: number; bx: number; by: number; cy: number } {
+    const w = this.look?.netWidth ?? 0.3;
+    const soft = 1 - c.tension / TENSION_MAX;
+    const raise = 0.012 + 0.03 * soft;
+    return {
+      ax: c.x - w / 2,
+      bx: c.x + w / 2,
+      ay: c.y + raise,
+      by: c.y + raise,
+      cy: c.y - depth,
+    };
+  }
+
+  private curvePoints(
+    c: CatcherView,
+    depth: number,
+    wobble: number,
+    n = 18
+  ): Pt[] {
+    const { ax, ay, bx, cy } = this.netAnchors(c, depth);
+    const ctrlY = 2 * cy - ay;
+    const pts: Pt[] = [];
+    for (let i = 0; i <= n; i += 1) {
+      const t = i / n;
+      const x = ax + (bx - ax) * t;
+      const y = (1 - t) * (1 - t) * ay + 2 * (1 - t) * t * ctrlY + t * t * ay;
+      const ripple =
+        Math.sin(t * Math.PI * 3 + this.clock / 60) *
+        wobble *
+        Math.sin(t * Math.PI);
+      pts.push({ x, y: y + ripple });
+    }
+    return pts;
+  }
+
+  private drawCatcher(): void {
+    const L = this.layout;
+    const g = this.gfxCatcher;
+    const net = this.gfxNet;
+    const guide = this.gfxGuide;
+    if (!g || !net || !guide || !this.handle || !this.look) return;
+    g.clear();
+    net.clear();
+    guide.clear();
+    this.handle.setVisible(this.catcherVisible);
+    if (!this.catcherVisible) return;
+    const c = this.catcher;
+    const depth = this.netDepth;
+    const { ax, ay, bx, by } = this.netAnchors(c, 0);
+    const r = L.ratio;
+    // Cart on the floor with brass wheels.
+    const cartL = L.x(ax - 0.035);
+    const cartR = L.x(bx + 0.035);
+    const cartTop = L.y(0.045);
+    const cartBottom = L.y(0.012);
+    g.fillStyle(0x000000, 0.22);
+    g.fillEllipse(
+      (cartL + cartR) / 2,
+      L.floorY + 2 * r,
+      cartR - cartL + 18 * r,
+      9 * r
+    );
+    g.fillStyle(WOOD, 1);
+    g.fillRoundedRect(
+      cartL,
+      cartTop,
+      cartR - cartL,
+      cartBottom - cartTop,
+      5 * r
+    );
+    g.fillStyle(WOOD_LIGHT, 1);
+    g.fillRoundedRect(
+      cartL + 3 * r,
+      cartTop + 2 * r,
+      cartR - cartL - 6 * r,
+      3 * r,
+      2 * r
+    );
+    for (const wx of [cartL + 14 * r, cartR - 14 * r]) {
+      g.fillStyle(0x5a351b, 1);
+      g.fillCircle(wx, L.floorY - 6 * r, 7.5 * r);
+      g.fillStyle(GOLD, 1);
+      g.fillCircle(wx, L.floorY - 6 * r, 3.5 * r);
+    }
+    // Telescoping posts up to the raised anchors.
+    const postW = Math.max(5 * r, L.len(0.016));
+    for (const [px, py] of [
+      [ax, ay],
+      [bx, by],
+    ] as const) {
+      const x = L.x(px);
+      const top = L.y(py);
+      const mid = L.y(Math.max(0.05, py * 0.45));
+      g.fillStyle(0xb9822f, 1);
+      g.fillRect(x - postW * 0.32, mid, postW * 0.64, cartTop - mid);
+      g.fillStyle(0xfff1c2, 0.6);
+      g.fillRect(x - postW * 0.12, mid, postW * 0.18, cartTop - mid);
+      g.fillStyle(WOOD, 1);
+      g.fillRoundedRect(x - postW / 2, top, postW, mid - top, postW * 0.3);
+      g.fillStyle(WOOD_LIGHT, 1);
+      g.fillRect(x - postW * 0.3, top + 2 * r, postW * 0.2, mid - top - 4 * r);
+      g.fillStyle(GOLD, 1);
+      g.fillRoundedRect(
+        x - postW * 0.62,
+        mid - 3 * r,
+        postW * 1.24,
+        6 * r,
+        2 * r
+      );
+    }
+    // The cloth: a band with mesh, darker when firm (shape and colour both).
+    const firm = c.tension / TENSION_MAX;
+    const top = this.curvePoints(c, depth, this.netWobble);
+    const thick = L.len(0.011) + (1 - firm) * 2 * r;
+    const px = top.map((p) => ({ x: L.x(p.x), y: L.y(p.y) }));
+    const bottom = px.map((p) => ({ x: p.x, y: p.y + thick }));
+    const bandColor = Phaser.Display.Color.Interpolate.ColorWithColor(
+      Phaser.Display.Color.ValueToColor(0x3cbcad),
+      Phaser.Display.Color.ValueToColor(TEAL_DEEP),
+      100,
+      firm * 100
+    );
+    const band = Phaser.Display.Color.GetColor(
+      bandColor.r,
+      bandColor.g,
+      bandColor.b
+    );
+    net.fillStyle(0x000000, 0.18);
+    net.fillPoints(
+      vecs([
+        ...px.map((p) => ({ x: p.x, y: p.y + thick * 0.9 })),
+        ...bottom.map((p) => ({ x: p.x, y: p.y + thick * 0.9 })).reverse(),
+      ]),
+      true
+    );
+    net.fillStyle(band, 1);
+    net.fillPoints(vecs([...px, ...bottom.reverse()]), true);
+    bottom.reverse();
+    net.lineStyle(Math.max(1, 1.2 * r), TEAL_LIGHT, 0.75);
+    for (let i = 0; i < px.length - 1; i += 1) {
+      const a = px[i];
+      const b = bottom[i + 1];
+      const a2 = bottom[i];
+      const b2 = px[i + 1];
+      if (a && b && a2 && b2) {
+        net.lineBetween(a.x, a.y, b.x, b.y);
+        net.lineBetween(a2.x, a2.y, b2.x, b2.y);
+      }
+    }
+    net.lineStyle(Math.max(1, 1.6 * r), CREAM, 0.9);
+    net.strokePoints(vecs(px), false);
+    // Anchor knobs.
+    for (const [kx, ky] of [
+      [ax, ay],
+      [bx, by],
+    ] as const) {
+      net.fillStyle(0x5a351b, 1);
+      net.fillCircle(L.x(kx), L.y(ky), postW * 0.95);
+      net.fillStyle(WOOD_LIGHT, 1);
+      net.fillCircle(
+        L.x(kx) - postW * 0.2,
+        L.y(ky) - postW * 0.25,
+        postW * 0.45
+      );
+    }
+    // Landing guide: exactly the collision plane and opening (RR-SIM-003).
+    if (this.guideOn) {
+      const gy = L.y(c.y);
+      const gx0 = L.x(c.x - this.look.netWidth / 2);
+      const gx1 = L.x(c.x + this.look.netWidth / 2);
+      const dash = 6 * r;
+      guide.lineStyle(Math.max(1.5, 2 * r), CREAM, 0.95);
+      for (let x = gx0; x < gx1; x += dash * 2) {
+        guide.lineBetween(x, gy, Math.min(gx1, x + dash), gy);
+      }
+      guide.lineStyle(Math.max(1.5, 2 * r), INK, 0.5);
+      guide.lineBetween(gx0, gy - 5 * r, gx0, gy + 5 * r);
+      guide.lineBetween(gx1, gy - 5 * r, gx1, gy + 5 * r);
+    }
+    // The centre handle hangs below the net, above the player's finger.
+    const hx = L.x(c.x);
+    const hy = L.y(c.y - depth - 0.055);
+    net.lineStyle(Math.max(2, 3 * r), 0x7a4a22, 1);
+    net.lineBetween(hx, L.y(c.y - depth) + thick, hx, hy);
+    const hs = Math.max(30 * r, L.len(0.07)) * (this.grabbed ? 1.15 : 1);
+    this.handle.setPosition(hx, hy).setDisplaySize(hs, hs);
+  }
+
+  private drawGhost(): void {
+    const g = this.gfxGhost;
+    if (!g) return;
+    g.clear();
+    const c = this.ghost;
+    if (!c || !this.look) return;
+    const L = this.layout;
+    const pts = this.curvePoints(c, 0, 0).map((p) => ({
+      x: L.x(p.x),
+      y: L.y(p.y),
+    }));
+    const pulse = 0.35 + Math.sin(this.clock / 300) * 0.15;
+    g.lineStyle(L.len(0.012), CREAM, pulse);
+    g.strokePoints(vecs(pts), false);
+    g.lineStyle(Math.max(1, 1.5 * L.ratio), TEAL, pulse + 0.2);
+    const r = L.ratio;
+    for (let i = 0; i < pts.length; i += 2) {
+      const p = pts[i];
+      if (p) g.strokeCircle(p.x, p.y, 2 * r);
+    }
+    g.strokeCircle(L.x(c.x), L.y(c.y - 0.055), Math.max(14 * r, L.len(0.035)));
+  }
+
+  private drawTrail(): void {
+    const g = this.gfxTrail;
+    if (!g) return;
+    g.clear();
+    const L = this.layout;
+    const r = L.ratio;
+    this.faint.forEach((p, i) => {
+      const a = 0.55 * (1 - i / Math.max(1, this.faint.length));
+      g.fillStyle(CREAM, a);
+      g.fillCircle(L.x(p.x), L.y(p.y), 2.6 * r);
+      g.fillStyle(INK, a * 0.4);
+      g.fillCircle(L.x(p.x), L.y(p.y) + 1.2 * r, 2.6 * r);
+    });
+    this.trail.forEach((p, i) => {
+      const a = (i / this.trail.length) * 0.35;
+      g.fillStyle(0xfff1c2, a);
+      g.fillCircle(L.x(p.x), L.y(p.y), (2 + (i / this.trail.length) * 6) * r);
+    });
+  }
+
+  private drawParcel(): void {
+    const L = this.layout;
+    if (!this.parcel || !this.shadow || !this.look) return;
+    const p = this.parcelAt;
+    this.parcel.setVisible(p !== null);
+    this.shadow.setVisible(p !== null);
+    if (!p) return;
+    this.parcel.setPosition(L.x(p.x), L.y(p.y)).setRotation(this.parcelSpin);
+    const height = Math.max(0, p.y);
+    const size =
+      L.len(this.look.radius * 3.4) * (1 - Math.min(0.6, height * 0.7));
+    this.shadow
+      .setPosition(L.x(p.x), L.floorY + 1 * L.ratio)
+      .setDisplaySize(size, size * 0.28)
+      .setAlpha(0.42 - Math.min(0.3, height * 0.35));
+  }
+
+  // ---------------------------------------------------------- previews
+
+  /**
+   * The outgoing choice (RR-GAME-008): every certified arc as it will fly
+   * in the next room, the chosen one bold with its catch window marked.
+   */
+  showArcs(
+    launches: readonly LaunchChoice[],
+    selected: string | null,
+    setupFor: (incoming: IncomingVector) => CatchSetup
+  ): void {
+    const g = this.gfxArcs;
+    if (!g || !this.look) return;
+    g.clear();
+    const L = this.layout;
+    const r = L.ratio;
+    const chosen = launches.find((l) => l.id === selected) ?? null;
+    for (const l of launches) {
+      if (l === chosen) continue;
+      const path = flightPath(setupFor(l.incoming), 4, 6);
+      g.fillStyle(CREAM, 0.38);
+      path.forEach((p, i) => {
+        if (i % 2 === 0) g.fillCircle(L.x(p.x), L.y(p.y), 1.6 * r);
+      });
+    }
+    if (!chosen) return;
+    const setup = setupFor(chosen.incoming);
+    const path = flightPath(setup, 4, 3);
+    const { geometry } = setup;
+    const reach = geometry.netWidth / 2 - geometry.radius;
+    const inWindow = (p: { x: number; y: number; vy: number }): boolean =>
+      p.vy < 0 &&
+      p.y >= geometry.minY + geometry.radius &&
+      p.y <= geometry.maxY + geometry.radius &&
+      p.x >= geometry.minX - reach &&
+      p.x <= geometry.maxX + reach;
+    // Glow under the catch window.
+    g.lineStyle(L.len(0.045), TEAL_LIGHT, 0.22);
+    g.beginPath();
+    let open = false;
+    for (const p of path) {
+      if (inWindow(p)) {
+        if (!open) g.moveTo(L.x(p.x), L.y(p.y));
+        else g.lineTo(L.x(p.x), L.y(p.y));
+        open = true;
+      }
+    }
+    g.strokePath();
+    path.forEach((p, i) => {
+      const win = inWindow(p);
+      g.fillStyle(win ? TEAL : CORAL, 1);
+      g.fillCircle(L.x(p.x), L.y(p.y), (win ? 3.6 : 3) * r);
+      if (i % 6 === 3 && !win) {
+        g.fillStyle(CREAM, 1);
+        g.fillCircle(L.x(p.x), L.y(p.y), 1.3 * r);
+      }
+    });
+    this.placeLauncher(chosen.incoming);
+  }
+
+  clearArcs(): void {
+    this.gfxArcs?.clear();
+    if (this.look) this.placeLauncher(this.look.incoming);
+  }
+
+  // ------------------------------------------------------------ effects
+
+  /** Recoil and a puff of dust as the launcher fires. */
+  playLaunch(): void {
+    const L = this.layout;
+    if (!this.look || !this.launcher) return;
+    const { x0, y0 } = this.look.incoming;
+    if (!this.reducedMotion) {
+      this.puffs?.explode(10, L.x(x0), L.y(y0));
+      const back = L.len(0.025);
+      this.tweens.add({
+        targets: this.launcher,
+        x: L.x(x0) - Math.cos(this.launcherAngle) * back,
+        y: L.y(y0) - Math.sin(this.launcherAngle) * back,
+        duration: 90,
+        yoyo: true,
+        ease: 'Quad.easeOut',
+      });
+    }
+  }
+
+  /**
+   * Shows a verified outcome. The ~800 ms settle is feedback only; the
+   * result was fixed at first contact (RR-GAME-005).
+   */
+  playOutcome(outcome: CatchOutcome, onDone: () => void): void {
+    const L = this.layout;
+    const contact = outcome.contact;
+    const d = outcome.diagnostics;
+    const reduced = this.reducedMotion;
+    const finish = (): void => onDone();
+    const fall = (
+      fromX: number,
+      fromY: number,
+      toX: number,
+      ms: number,
+      then?: () => void
+    ): void => {
+      const radius = this.look?.radius ?? 0.035;
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration: reduced ? 160 : ms,
+        ease: 'Quad.easeIn',
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          this.setParcel(
+            { x: fromX + (toX - fromX) * t, y: fromY + (radius - fromY) * t },
+            this.parcelSpin + t * 0.8
+          );
+        },
+        onComplete: () => {
+          this.thud(toX);
+          if (!reduced) {
+            this.tweens.addCounter({
+              from: 0,
+              to: 1,
+              duration: 260,
+              ease: 'Sine.easeOut',
+              yoyo: true,
+              onUpdate: (tw) => {
+                const t = tw.getValue() ?? 0;
+                this.setParcel(
+                  { x: toX + t * 0.01, y: radius + t * 0.035 },
+                  this.parcelSpin
+                );
+              },
+            });
+          }
+          then?.();
+        },
+      });
+    };
+    this.clearTrail();
+    if (!contact || !d) {
+      // A clean miss: the flight already ended at the floor or the wall.
+      this.thud(outcome.endX);
+      window.setTimeout(finish, reduced ? 250 : 700);
+      return;
+    }
+    const startX = contact.contactX;
+    const startY = contact.catcherY + (this.look?.radius ?? 0.035);
+    const spring = (
+      target: number,
+      ms: number,
+      overshoot: number,
+      then: () => void
+    ): void => {
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration: reduced ? 180 : ms,
+        ease: reduced ? 'Sine.easeOut' : 'Linear',
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          const shape = reduced
+            ? t
+            : 1 - Math.exp(-5 * t) * Math.cos(t * Math.PI * 2.2 * overshoot);
+          this.netDepth = target * shape;
+          this.netWobble = reduced ? 0 : (1 - t) * 0.006;
+        },
+        onComplete: then,
+      });
+    };
+    switch (outcome.result) {
+      case 'SAFE': {
+        const q = d.compression;
+        this.sparkle(L.x(contact.catcherX), L.y(contact.catcherY));
+        this.tweens.addCounter({
+          from: 0,
+          to: 1,
+          duration: reduced ? 180 : 800,
+          onUpdate: (tw) => {
+            const t = tw.getValue() ?? 0;
+            const x = startX + d.drift * Math.min(1, t * 1.6);
+            this.setParcel(
+              {
+                x,
+                y:
+                  contact.catcherY -
+                  this.netDepth +
+                  (this.look?.radius ?? 0.035) * 0.9,
+              },
+              this.parcelSpin * (1 - t)
+            );
+          },
+        });
+        spring(q, 800, 1.2, () => {
+          this.tweens.addCounter({
+            from: this.netDepth,
+            to: q * 0.6,
+            duration: reduced ? 80 : 260,
+            ease: 'Sine.easeOut',
+            onUpdate: (tw) => {
+              this.netDepth = tw.getValue() ?? 0;
+            },
+            onComplete: finish,
+          });
+        });
+        break;
+      }
+      case 'BOTTOM_OUT': {
+        const room = d.room;
+        this.tweens.addCounter({
+          from: 0,
+          to: 1,
+          duration: reduced ? 160 : 420,
+          ease: 'Quad.easeIn',
+          onUpdate: (tw) => {
+            const t = tw.getValue() ?? 0;
+            this.netDepth = (room + 0.02) * t;
+            this.setParcel(
+              {
+                x: startX,
+                y:
+                  contact.catcherY -
+                  this.netDepth +
+                  (this.look?.radius ?? 0.035) * 0.9,
+              },
+              this.parcelSpin
+            );
+          },
+          onComplete: () => {
+            this.thud(startX);
+            spring(room * 0.7, 500, 1, finish);
+          },
+        });
+        break;
+      }
+      case 'SHOCK': {
+        this.netDepth = d.compression * 0.5;
+        this.jolt(L.x(contact.catcherX), L.y(contact.catcherY));
+        this.tweens.addCounter({
+          from: 0,
+          to: 1,
+          duration: reduced ? 200 : 620,
+          ease: 'Sine.easeOut',
+          onUpdate: (tw) => {
+            const t = tw.getValue() ?? 0;
+            const hop = reduced ? 0 : Math.sin(t * Math.PI) * 0.06;
+            this.netDepth = d.compression * 0.5 * (1 - t);
+            this.setParcel(
+              { x: startX + d.drift * t, y: startY + hop },
+              this.parcelSpin +
+                (reduced ? 0 : Math.sin(t * 20) * 0.15 * (1 - t))
+            );
+          },
+          onComplete: finish,
+        });
+        break;
+      }
+      case 'SIDE_ESCAPE': {
+        const dir = d.xEnd >= contact.catcherX ? 1 : -1;
+        const edge =
+          contact.catcherX + dir * ((this.look?.netWidth ?? 0.3) / 2 + 0.02);
+        spring(d.compression * 0.6, 400, 1, () => undefined);
+        this.tweens.addCounter({
+          from: 0,
+          to: 1,
+          duration: reduced ? 160 : 380,
+          ease: 'Quad.easeIn',
+          onUpdate: (tw) => {
+            const t = tw.getValue() ?? 0;
+            this.setParcel(
+              {
+                x: startX + (edge - startX) * t,
+                y: startY - this.netDepth * (1 - t) + 0.02 * t,
+              },
+              this.parcelSpin + dir * t * 1.2
+            );
+          },
+          onComplete: () =>
+            fall(edge, startY + 0.02, edge + dir * 0.04, 380, () =>
+              window.setTimeout(finish, 200)
+            ),
+        });
+        break;
+      }
+      case 'MISS': {
+        // Landed on the rim: it bounces off to the side it hit.
+        const dir = contact.contactX >= contact.catcherX ? 1 : -1;
+        this.netWobble = 0.004;
+        fall(startX, startY + 0.02, startX + dir * 0.08, 520, () =>
+          window.setTimeout(finish, 200)
+        );
+        break;
+      }
+    }
+  }
+
+  private thud(x: number): void {
+    const L = this.layout;
+    if (this.reducedMotion) return;
+    this.dust?.explode(14, L.x(x), L.floorY);
+    this.cameras.main.shake(140, 0.004);
+  }
+
+  private sparkle(x: number, y: number): void {
+    if (this.reducedMotion) return;
+    this.sparks?.explode(26, x, y);
+  }
+
+  private jolt(x: number, y: number): void {
+    const g = this.gfxCrack;
+    const L = this.layout;
+    if (!g) return;
+    g.clear();
+    const r = L.ratio;
+    // Zigzag shock marks around the impact; a shape, not only a colour.
+    g.lineStyle(3 * r, CORAL, 1);
+    for (const dir of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(x + dir * 18 * r, y - 4 * r);
+      g.lineTo(x + dir * 26 * r, y - 14 * r);
+      g.lineTo(x + dir * 22 * r, y - 18 * r);
+      g.lineTo(x + dir * 32 * r, y - 30 * r);
+      g.strokePath();
+    }
+    if (!this.reducedMotion) this.cameras.main.shake(180, 0.006);
+    window.setTimeout(() => g.clear(), 900);
+  }
+
+  /** Off it goes: into the launcher and up the tube, or delivered. */
+  playSend(deliver: boolean, onDone: () => void): void {
+    const L = this.layout;
+    const start = this.parcelAt ?? { x: 0.5, y: 0.4 };
+    if (!this.look) {
+      onDone();
+      return;
+    }
+    const reduced = this.reducedMotion;
+    this.netDepth = 0;
+    if (deliver) {
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration: reduced ? 300 : 1300,
+        ease: 'Cubic.easeInOut',
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          this.setParcel(
+            {
+              x: start.x + (0.5 - start.x) * t,
+              y: start.y + (0.78 - start.y) * t,
+            },
+            Math.sin(t * Math.PI) * 0.3
+          );
+          this.parcel?.setScale(this.parcel.scaleX);
+        },
+        onComplete: () => {
+          if (!reduced) this.confetti?.explode(70, L.x(0.5), L.y(0.78));
+          window.setTimeout(onDone, reduced ? 100 : 700);
+        },
+      });
+      return;
+    }
+    const muzzle = { x: this.look.incoming.x0, y: this.look.incoming.y0 };
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: reduced ? 260 : 900,
+      ease: 'Sine.easeInOut',
+      onUpdate: (tw) => {
+        const t = tw.getValue() ?? 0;
+        const hop = Math.sin(t * Math.PI) * 0.18;
+        this.setParcel(
+          {
+            x: start.x + (muzzle.x - start.x) * t,
+            y: start.y + (muzzle.y - start.y) * t + hop,
+          },
+          t * Math.PI * 2
+        );
+      },
+      onComplete: () => {
+        this.playLaunch();
+        this.parcel?.setAlpha(1);
+        this.tweens.add({
+          targets: this.parcel,
+          alpha: 0,
+          duration: reduced ? 120 : 300,
+          onComplete: () => {
+            this.setParcel(null);
+            this.parcel?.setAlpha(1);
+            onDone();
+          },
+        });
+      },
+    });
+  }
+
+  /** Stops loose tweens and expensive ambience while hidden. */
+  settle(): void {
+    this.tweens.killAll();
+  }
+}
