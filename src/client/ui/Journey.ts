@@ -1,7 +1,7 @@
 import { HOPS_TO_DELIVER } from '../../shared/core/constants.ts';
 import type { JourneyView } from '../../shared/api.ts';
 import { formatShortDay } from '../../shared/dates.ts';
-import { api, ApiError } from '../api.ts';
+import { api, ApiError, track } from '../api.ts';
 import { local } from '../state/local.ts';
 import { stampImg } from './art.ts';
 import { button, h, icon, iconButton, replace } from './dom.ts';
@@ -86,6 +86,19 @@ export class Journey {
     if (!this.chainId || this.root.hidden) return;
     try {
       const { journey } = await api.journey(this.chainId);
+      const before = local.lastJourney();
+      if (before?.chainId === journey.chainId && journey.receiver) {
+        track(
+          'journey_revisited',
+          journey.state !== 'ACTIVE'
+            ? 'final'
+            : before.hops !== journey.historicalHopCount
+              ? 'new_hop'
+              : before.status !== journey.receiver.status
+                ? 'new_receiver'
+                : 'unchanged'
+        );
+      }
       this.render(journey);
       if (journey.receiver) {
         local.setLastJourney({

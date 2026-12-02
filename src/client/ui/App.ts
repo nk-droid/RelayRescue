@@ -3,7 +3,7 @@ import { TRAINING, trainingSetup } from '../../shared/content/training.ts';
 import type { CatchSetup } from '../../shared/core/types.ts';
 import { formatDay } from '../../shared/dates.ts';
 import type { DailyManifest } from '../../shared/manifest.ts';
-import { api, ApiError, newKey, withRetry } from '../api.ts';
+import { api, ApiError, newKey, track, withRetry } from '../api.ts';
 import { setSound, unlockAudio } from '../audio.ts';
 import { local } from '../state/local.ts';
 import {
@@ -143,6 +143,16 @@ export class App {
       return;
     }
     this.ready();
+    track('expanded_opened', route === 'journey' ? 'journey' : 'home');
+    if (
+      this.boot?.yesterday &&
+      local.dismissedRecap() !== this.boot.yesterday.dayKey
+    ) {
+      track(
+        'next_day_recap_viewed',
+        this.boot.yesterday.hopNumber ? 'sent' : 'tried'
+      );
+    }
     const pending = local.pendingSend();
     const res = this.boot?.personal?.reservation;
     if (

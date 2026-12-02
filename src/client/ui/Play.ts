@@ -23,7 +23,7 @@ import {
   launchId,
   type DailyManifest,
 } from '../../shared/manifest.ts';
-import { api, ApiError, newKey, serverNow, withRetry } from '../api.ts';
+import { api, ApiError, newKey, serverNow, track, withRetry } from '../api.ts';
 import { sfx, unlockAudio } from '../audio.ts';
 import type { BoardHost } from '../board/host.ts';
 import { local } from '../state/local.ts';
@@ -936,6 +936,19 @@ export class Play {
   private showPractice(o: CatchOutcome): void {
     this.phase = 'result';
     const s = this.session;
+    if (s?.kind === 'training' && s.tutorial)
+      track('tutorial_completed', 'completed');
+    const label = s?.kind === 'practice' ? s.label : '';
+    track(
+      'practice_completed',
+      s?.kind === 'training'
+        ? 'training'
+        : label.startsWith('Try the catch')
+          ? 'replay'
+          : label.includes('today')
+            ? 'today'
+            : 'archive'
+    );
     if (s?.kind === 'training' && s.tutorial) {
       local.setTutorialDone();
       this.coachBox.hidden = true;
@@ -1535,6 +1548,7 @@ export class Play {
           text: 'Skip tutorial',
           onClick: () => {
             local.setTutorialDone();
+            track('tutorial_completed', 'skipped');
             this.coachStep = 0;
             this.coachBox.hidden = true;
             this.hint.hidden = false;

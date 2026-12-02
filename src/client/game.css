@@ -1674,6 +1674,10 @@ kbd {
   color: var(--ink-2);
 }
 
+.modal p {
+  margin: 4px 0;
+}
+
 .modal .close {
   position: absolute;
   top: 12px;

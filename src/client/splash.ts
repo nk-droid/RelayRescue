@@ -78,6 +78,15 @@ byId('play')?.addEventListener('click', (event) => {
 void fetch('/api/bootstrap')
   .then((r) => (r.ok ? (r.json() as Promise<BootstrapResponse>) : null))
   .then((b) => {
-    if (b) show(b);
+    if (!b) return;
+    show(b);
+    void fetch('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'preview_opened',
+        dim: b.post.mode === 'archive' ? 'archive' : 'current',
+      }),
+    }).catch(() => undefined);
   })
   .catch(() => undefined);

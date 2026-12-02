@@ -123,6 +123,11 @@ export const withRetry = async <T>(
   }
 };
 
+/** Fire-and-forget counters (Section 17); failures are ignored. */
+export const track = (name: string, dim: string): void => {
+  void request('/events', { name, dim }).catch(() => undefined);
+};
+
 export const api = {
   bootstrap: () => request<BootstrapResponse>('/bootstrap'),
   community: () => request<CommunitySummary>('/community'),

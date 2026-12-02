@@ -7,7 +7,7 @@ import {
   type ReportReason,
 } from '../../shared/api.ts';
 import { formatShortDay } from '../../shared/dates.ts';
-import { api, ApiError } from '../api.ts';
+import { api, ApiError, track } from '../api.ts';
 import { STAMP_NAMES } from '../art/motifs.ts';
 import { copyText, toast } from '../platform.ts';
 import { settings, updateSettings, type Settings } from '../state/settings.ts';
@@ -193,6 +193,7 @@ export const openSettings = (
 
 /** RR-POST-011: a preview with selectable text; it never claims to update. */
 export const openShare = (text: string, url: string | null): void => {
+  track('share_previewed', 'result');
   const full = `${text}${url ? `\n${url}` : ''}`;
   const area = h('textarea', {
     class: 'share-box',
@@ -434,6 +435,29 @@ export const openModerator = async (): Promise<void> => {
       h('h3', { text: 'Withdraw a journey' }),
       chainInput,
       action('Withdraw it', () => api.admin.withdraw(chainInput.value.trim())),
+      s.manifest
+        ? action('Retire this content from future days', () =>
+            api.admin.settings({
+              disabledTemplates: [
+                ...new Set([
+                  ...s.settings.disabledTemplates,
+                  s.manifest?.templateId ?? '',
+                ]),
+              ],
+            })
+          )
+        : null,
+      h('h3', { text: "Today's counters" }),
+      h(
+        'ul',
+        { class: 'list' },
+        ...(Object.keys(s.metrics).length
+          ? Object.entries(s.metrics)
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 10)
+              .map(([k, v]) => h('li', { class: 'mono', text: `${k} · ${v}` }))
+          : [h('li', { text: 'No events yet today.' })])
+      ),
       h('h3', { text: 'Reports' }),
       h(
         'ul',

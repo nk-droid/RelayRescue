@@ -134,7 +134,7 @@ export const receiverCopy = (
       };
     case 'DAY_CLOSED':
       return {
-        title: "Today's route closed",
+        title: "The day's route closed",
         detail: `${you}The day ended before another catch. Final length: ${hops}.`,
         icon: 'calendar',
         tone: 'wait',
