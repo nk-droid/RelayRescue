@@ -812,3 +812,40 @@ describe('end to end relay', () => {
     });
   });
 });
+
+describe('analytics counters', () => {
+  it('counts whitelisted events by day without account ids (Section 17)', async () => {
+    const w = createWorld('2026-12-03T09:00:00Z');
+    const c = client(w);
+    await c.ok(null, 'POST', '/api/events', {
+      name: 'preview_opened',
+      dim: 'current',
+    });
+    await c.ok('ann', 'POST', '/api/events', {
+      name: 'share_copied',
+      dim: 'result',
+    });
+    await c.err(
+      'ann',
+      'POST',
+      '/api/events',
+      { name: 'preview_opened', dim: 't2_ann' },
+      'INVALID_INPUT'
+    );
+    await c.err(
+      'ann',
+      'POST',
+      '/api/events',
+      { name: 'anything', dim: 'x' },
+      'INVALID_INPUT'
+    );
+    const status = await c.ok<{ metrics: Record<string, number> }>(
+      'mod',
+      'GET',
+      '/api/admin/status'
+    );
+    assert.equal(status.metrics['preview_opened|current'], 1);
+    assert.equal(status.metrics['share_copied|result'], 1);
+    assert.doesNotMatch(JSON.stringify(status.metrics), /t2_/);
+  });
+});

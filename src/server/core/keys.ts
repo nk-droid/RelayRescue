@@ -29,6 +29,7 @@ export const K = {
   rate: (bucket: string, who: string, minute: number) =>
     `rr:v1:rate:${bucket}:${who}:${minute}`,
   modCache: (u: string) => `rr:v1:modcache:${u}`,
+  metrics: (d: DayKey) => `rr:v1:metrics:${d}`,
   lock: (name: string) => `rr:v1:lock:${name}`,
 } as const;
 

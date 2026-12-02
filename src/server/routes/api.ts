@@ -40,6 +40,7 @@ import { GameError, refuse } from '../core/errors.ts';
 import { closeDay, sendHop } from '../core/hops.ts';
 import { K, TTL } from '../core/keys.ts';
 import { limit, type Bucket } from '../core/limits.ts';
+import { countEvent, isClientEvent, readMetrics } from '../core/metrics.ts';
 import { logOp, readOps } from '../core/ops.ts';
 import {
   history,
@@ -158,9 +159,7 @@ export const createApi = (deps: Deps): Hono => {
     if (!ctx.userId || !ctx.username) return false;
     const cached = await deps.redis.get(K.modCache(ctx.userId));
     if (cached) return cached === 'yes';
-    const yes = await deps.reddit
-      .isModerator(ctx.username)
-      .catch(() => false);
+    const yes = await deps.reddit.isModerator(ctx.username).catch(() => false);
     await deps.redis.set(K.modCache(ctx.userId), yes ? 'yes' : 'no');
     await deps.redis.expire(K.modCache(ctx.userId), 600);
     return yes;
@@ -329,6 +328,12 @@ export const createApi = (deps: Deps): Hono => {
       source: res.source,
       hop: res.hopNumber,
     });
+    await countEvent(
+      deps,
+      today(),
+      'reservation_created',
+      res.source === 'SYSTEM_SEED' ? 'seeded' : 'human'
+    );
     return c.json<ReserveResponse>({
       reservation: await reservationView(deps, res),
       serverNow: iso(deps.now()),
@@ -384,6 +389,12 @@ export const createApi = (deps: Deps): Hono => {
       attempt: receipt.attemptNumber,
       outcome: receipt.result,
     });
+    await countEvent(
+      deps,
+      today(),
+      'catch_attempt_finished',
+      `${receipt.attemptNumber}:${receipt.result}`
+    );
     return c.json<FinishResponse>({
       receipt: receiptView(receipt),
       reservation: await reservationView(deps, res),
@@ -440,6 +451,12 @@ export const createApi = (deps: Deps): Hono => {
         care: Math.floor(sent.hop.careScore / 10) * 10,
         choice: sent.hop.outgoingChoiceId ?? 'deliver',
       });
+      await countEvent(
+        deps,
+        sent.hop.dayKey,
+        'hop_committed',
+        `care${Math.floor(sent.hop.careScore / 10) * 10}`
+      );
     }
     return c.json<SendResponse>({
       status: 'COMMITTED',
@@ -535,12 +552,24 @@ export const createApi = (deps: Deps): Hono => {
     });
   });
 
+  /** Whitelisted client events (Section 17); no ids beyond the day. */
+  api.post('/events', async (c) => {
+    const who = deps.context().userId ?? 'anonymous';
+    await limited(who, 'read');
+    const body = await bodyOf(c, ['name', 'dim']);
+    if (!isClientEvent(body.name, body.dim)) {
+      refuse('INVALID_INPUT', 'Unknown event.');
+    }
+    await countEvent(deps, today(), String(body.name), String(body.dim));
+    return c.json({ ok: true });
+  });
+
   // ------------------------------------------------------- moderators
 
   api.get('/admin/status', async (c) => {
     await requireMod();
     const day = today();
-    const [settings, manifest, publication, community, reports, ops] =
+    const [settings, manifest, publication, community, reports, ops, metrics] =
       await Promise.all([
         getSettings(deps),
         ensureManifest(deps, day),
@@ -548,6 +577,7 @@ export const createApi = (deps: Deps): Hono => {
         readCommunity(deps, day),
         readReports(deps, 10),
         readOps(deps, 15),
+        readMetrics(deps, day),
       ]);
     const incidents = [];
     for (let back = 1; back <= 3; back += 1) {
@@ -575,6 +605,7 @@ export const createApi = (deps: Deps): Hono => {
       reports,
       ops,
       community,
+      metrics,
       serverNow: iso(deps.now()),
     };
     c.header('Cache-Control', 'private, no-store');

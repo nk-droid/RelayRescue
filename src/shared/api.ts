@@ -344,6 +344,7 @@ export type AdminStatus = {
   reports: { at: string; contentId: string; reason: string }[];
   ops: { at: string; event: string; detail: string }[];
   community: CommunitySummary;
+  metrics: Record<string, number>;
   serverNow: string;
 };
 
