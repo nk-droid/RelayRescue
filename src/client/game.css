@@ -1552,8 +1552,16 @@ kbd {
   box-shadow: 0 0 0 5px #c99a52;
 }
 
+.tag-parcel {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: 18px auto -6px;
+  filter: drop-shadow(0 6px 6px rgba(36, 60, 66, 0.25));
+}
+
 .tag h2 {
-  margin: 14px 0 2px;
+  margin: 6px 0 2px;
   text-align: center;
   font-family: var(--display);
   font-size: 22px;
@@ -1948,6 +1956,10 @@ kbd {
     max-height: none;
     border-radius: 0;
     box-shadow: inset 4px 0 14px rgba(0, 0, 0, 0.18);
+  }
+
+  .slots {
+    grid-template-columns: repeat(6, 1fr);
   }
 
   .home-wide {

@@ -18,6 +18,7 @@ export class Journey {
   readonly root = h('section', { class: 'screen', label: 'Parcel journey' });
   private readonly body = h('div', { class: 'page' });
   private chainId: string | null = null;
+  private material: string = 'padded';
   private timer = 0;
   private readonly onBack: () => void;
   private readonly onReport: (chainId: string) => void;
@@ -56,8 +57,9 @@ export class Journey {
     });
   }
 
-  async show(chainId: string): Promise<void> {
+  async show(chainId: string, material = 'padded'): Promise<void> {
     this.chainId = chainId;
+    this.material = material;
     this.root.hidden = false;
     replace(
       this.body,
@@ -216,6 +218,10 @@ export class Journey {
       h(
         'div',
         { class: 'tag' },
+        h('img', {
+          class: 'tag-parcel',
+          attrs: { src: `/assets/parcel-${this.material}.svg`, alt: '' },
+        }),
         h('h2', {
           text: withdrawn
             ? 'Journey withdrawn'

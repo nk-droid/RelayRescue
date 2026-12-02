@@ -223,7 +223,10 @@ export class App {
 
   private async showJourney(chainId: string): Promise<void> {
     this.hideAll();
-    await this.journey.show(chainId);
+    await this.journey.show(
+      chainId,
+      this.boot?.day.manifest?.material.id ?? 'padded'
+    );
   }
 
   private async openOfficial(
