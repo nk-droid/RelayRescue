@@ -1039,6 +1039,8 @@ export class Play {
     const left = r?.attemptsLeft ?? 0;
     if (left <= 0 || r?.status === 'FAILED') {
       this.phase = 'ended';
+      this.meta.hidden = true;
+      this.titleS.textContent = 'All three tries used · practice is open';
       this.openSheet(
         this.verdictBlock(receipt.result, receipt.missSide),
         v.hint ? h('span', { class: 'hint-chip' }, icon('help'), v.hint) : null,
@@ -1400,6 +1402,10 @@ export class Play {
     message?: string
   ): void {
     this.phase = 'ended';
+    if (this.session?.kind === 'official') {
+      this.meta.hidden = true;
+      this.titleS.textContent = 'Official turn ended · practice is open';
+    }
     if (this.room) this.room.tick = null;
     const title =
       reason === 'WITHDRAWN'
