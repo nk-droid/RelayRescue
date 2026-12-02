@@ -820,9 +820,12 @@ export class Room extends Phaser.Scene {
     for (const l of launches) {
       if (l === chosen) continue;
       const path = flightPath(setupFor(l.incoming), 4, 6);
-      g.fillStyle(CREAM, 0.38);
       path.forEach((p, i) => {
-        if (i % 2 === 0) g.fillCircle(L.x(p.x), L.y(p.y), 1.6 * r);
+        if (i % 2 !== 0) return;
+        g.fillStyle(CREAM, 0.5);
+        g.fillCircle(L.x(p.x), L.y(p.y), 2.4 * r);
+        g.fillStyle(INK, 0.35);
+        g.fillCircle(L.x(p.x), L.y(p.y), 1.5 * r);
       });
     }
     if (!chosen) return;

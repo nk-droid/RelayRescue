@@ -1,4 +1,5 @@
 import { STAMP_STYLES, STAMP_UNLOCKS, type Profile } from '../../shared/api.ts';
+import { hashText } from '../../shared/core/serialization.ts';
 import type { DayKey } from '../../shared/dates.ts';
 import type { Deps, TxWrites } from '../deps.ts';
 import { K, TTL } from './keys.ts';
@@ -52,19 +53,31 @@ export const getPlayerDay = async (
   freshPlayerDay(dayKey);
 
 export const DEFAULT_PROFILE: ProfileRecord = {
-  stampStyleId: 'swallow',
+  stampStyleId: '',
   showName: false,
   hopsTotal: 0,
   lastUsed: 0,
 };
 
+/** A starter design picked from the free ones, so journeys look varied. */
+export const starterStyle = (userId: string): string => {
+  const free = STAMP_STYLES.filter((_, i) => (STAMP_UNLOCKS[i] ?? 1) === 0);
+  return (
+    free[parseInt(hashText(userId).slice(0, 6), 16) % free.length] ?? 'swallow'
+  );
+};
+
 export const getProfile = async (
   deps: Deps,
   userId: string
-): Promise<ProfileRecord> => ({
-  ...DEFAULT_PROFILE,
-  ...((await readJson<ProfileRecord>(deps, K.profile(userId))) ?? {}),
-});
+): Promise<ProfileRecord> => {
+  const stored = await readJson<ProfileRecord>(deps, K.profile(userId));
+  return {
+    ...DEFAULT_PROFILE,
+    stampStyleId: starterStyle(userId),
+    ...(stored ?? {}),
+  };
+};
 
 export const earnedStyles = (hopsTotal: number): string[] =>
   STAMP_STYLES.filter((_, i) => hopsTotal >= (STAMP_UNLOCKS[i] ?? Infinity));
@@ -72,7 +85,9 @@ export const earnedStyles = (hopsTotal: number): string[] =>
 export const profileView = (p: ProfileRecord): Profile => {
   const earned = earnedStyles(p.hopsTotal);
   return {
-    stampStyleId: earned.includes(p.stampStyleId) ? p.stampStyleId : 'swallow',
+    stampStyleId: earned.includes(p.stampStyleId)
+      ? p.stampStyleId
+      : (earned[0] ?? 'swallow'),
     earnedStyles: earned,
     showName: p.showName,
     hopsTotal: p.hopsTotal,

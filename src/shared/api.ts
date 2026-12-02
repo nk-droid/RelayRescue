@@ -367,7 +367,7 @@ export const STAMP_STYLES = [
 export type StampStyle = (typeof STAMP_STYLES)[number];
 
 /** Hops needed to unlock each design, in order. */
-export const STAMP_UNLOCKS = [0, 1, 2, 3, 5, 7, 10];
+export const STAMP_UNLOCKS = [0, 0, 0, 1, 3, 5, 10];
 
 export const receiverMessage = (
   status: ReceiverStatus,

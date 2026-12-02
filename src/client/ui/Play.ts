@@ -130,6 +130,7 @@ export class Play {
     hidden: true,
     role: 'dialog',
   });
+  private readonly info = h('div', { class: 'side-info' });
   private readonly slider = h('input', {
     attrs: {
       type: 'range',
@@ -224,7 +225,8 @@ export class Play {
         ),
         plus
       ),
-      h('div', { class: 'action-row' }, pad, this.readyBtn)
+      h('div', { class: 'action-row' }, pad, this.readyBtn),
+      this.info
     );
     this.stage.append(this.hint, this.coachBox, this.windChip);
     this.root.append(
@@ -329,6 +331,7 @@ export class Play {
       setup.windAx > 0 ? 'Breeze →' : '← Breeze'
     );
     this.renderHeader();
+    this.renderInfo(session, stamps);
     room.setGhost(
       session.kind === 'training' && session.tutorial
         ? this.ghostOf(session.parcel)
@@ -414,6 +417,48 @@ export class Play {
         : s.parcel.name;
       this.titleS.textContent = 'Training parcel · never uses an official try';
     }
+  }
+
+  /** Desktop side panel: the parcel's journey so far and the controls. */
+  private renderInfo(session: PlaySession, stamps: string[]): void {
+    const m = session.kind === 'training' ? null : session.manifest;
+    const row = h('div', { class: 'mini-stamps' });
+    stamps.slice(-12).forEach((st, i) => {
+      const im = stampImg(st);
+      im.style.transform = `rotate(${((i * 37) % 9) - 4}deg)`;
+      row.append(im);
+    });
+    replace(
+      this.info,
+      h('p', { class: 'eyebrow', text: "This parcel's journey" }),
+      stamps.length
+        ? row
+        : h('p', {
+            text:
+              session.kind === 'official' &&
+              session.reservation.source === 'SYSTEM_SEED'
+                ? 'First parcel on this route: no stamps yet. Yours can be the first.'
+                : 'A fresh parcel with no stamps yet.',
+          }),
+      m ? h('p', { class: 'eyebrow', text: 'Today' }) : null,
+      m ? h('p', { text: `${m.title}. ${m.rule}.` }) : null,
+      h('p', { class: 'eyebrow', text: 'Controls' }),
+      h(
+        'ul',
+        { class: 'keys' },
+        h('li', {}, h('kbd', { text: 'Drag' }), ' the gold handle'),
+        h('li', {}, h('kbd', { text: '← → ↑ ↓' }), ' move the net'),
+        h(
+          'li',
+          {},
+          h('kbd', { text: '[' }),
+          ' ',
+          h('kbd', { text: ']' }),
+          ' softer, firmer'
+        ),
+        h('li', {}, h('kbd', { text: 'Space' }), ' Ready')
+      )
+    );
   }
 
   private tickTimer(): void {
