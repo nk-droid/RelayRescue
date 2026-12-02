@@ -120,6 +120,7 @@ export class Room extends Phaser.Scene {
   private parcelAt: Pt | null = null;
   private parcelSpin = 0;
   private trail: Pt[] = [];
+  private trailing = false;
   private faint: Pt[] = [];
   private launcherAngle = 0;
   private clock = 0;
@@ -484,7 +485,7 @@ export class Room extends Phaser.Scene {
   setParcel(p: Pt | null, spin = 0): void {
     this.parcelAt = p;
     this.parcelSpin = spin;
-    if (p && !this.reducedMotion) {
+    if (p && this.trailing && !this.reducedMotion) {
       this.trail.push({ ...p });
       if (this.trail.length > 14) this.trail.shift();
     }
@@ -492,6 +493,13 @@ export class Room extends Phaser.Scene {
 
   clearTrail(): void {
     this.trail = [];
+    this.trailing = false;
+  }
+
+  /** A soft streak follows the parcel only while it flies. */
+  beginTrail(): void {
+    this.trail = [];
+    this.trailing = true;
   }
 
   /** The faint incoming trail: direction, never the landing spot. */
@@ -777,8 +785,8 @@ export class Room extends Phaser.Scene {
       g.fillCircle(L.x(p.x), L.y(p.y) + 1.2 * r, 2.6 * r);
     });
     this.trail.forEach((p, i) => {
-      const a = (i / this.trail.length) * 0.35;
-      g.fillStyle(0xfff1c2, a);
+      const a = (i / this.trail.length) * 0.3;
+      g.fillStyle(0xffffff, a);
       g.fillCircle(L.x(p.x), L.y(p.y), (2 + (i / this.trail.length) * 6) * r);
     });
   }

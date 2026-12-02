@@ -613,8 +613,15 @@ export class Play {
     }
     if (e.key === ' ' && this.phase === 'preflight') {
       const target = e.target as HTMLElement | null;
-      if (target && target.tagName === 'BUTTON' && target !== this.readyBtn)
+      // A visible focused button keeps Space for itself.
+      if (
+        target &&
+        target.tagName === 'BUTTON' &&
+        target !== this.readyBtn &&
+        target.offsetParent !== null
+      ) {
         return;
+      }
       e.preventDefault();
       void this.ready();
     }
@@ -749,7 +756,7 @@ export class Play {
     replace(this.readyBtn, h('span', { text: 'In flight…' }));
     this.hint.textContent = 'Keep steering if you need to!';
     room.setFaintTrail([]);
-    room.clearTrail();
+    room.beginTrail();
     room.playLaunch();
     sfx.launch();
     room.tick = (ms) => this.frame(ms);
@@ -1532,6 +1539,7 @@ export class Play {
             this.coachBox.hidden = true;
             this.hint.hidden = false;
             this.room?.setGhost(null);
+            this.readyBtn.focus();
           },
         }),
         step < 3
