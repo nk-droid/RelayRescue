@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E4A51"/><stop offset="1" stop-color="#243C42"/></linearGradient>
+    <radialGradient id="lamp" cx="50%" cy="0%" r="80%"><stop offset="0" stop-color="#F9D98A" stop-opacity=".55"/><stop offset="1" stop-color="#F9D98A" stop-opacity="0"/></radialGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9A6338"/><stop offset="1" stop-color="#6E4222"/></linearGradient>
+  </defs>
+  <rect width="320" height="200" rx="18" fill="url(#wall)"/>
+  <path d="M160 18 L 96 200 L 224 200 Z" fill="url(#lamp)"/>
+  <rect x="24" y="30" width="96" height="66" rx="6" fill="#1D3238"/>
+  <g fill="#35575F"><rect x="30" y="36" width="26" height="25" rx="2"/><rect x="61" y="36" width="26" height="25" rx="2"/><rect x="92" y="36" width="22" height="25" rx="2"/><rect x="30" y="65" width="26" height="25" rx="2"/><rect x="61" y="65" width="26" height="25" rx="2"/><rect x="92" y="65" width="22" height="25" rx="2"/></g>
+  <rect x="35" y="46" width="16" height="12" rx="1.5" fill="#F2BD55"/><path d="M35 46 l8 6 l8 -6" fill="none" stroke="#C98A2A" stroke-width="1.2"/>
+  <rect x="66" y="74" width="16" height="13" rx="1.5" fill="#E97860"/><rect x="96" y="42" width="14" height="16" rx="1.5" fill="#FFF4D8"/><path d="M103 42 v16" stroke="#E97860" stroke-width="2"/>
+  <rect x="200" y="34" width="86" height="58" rx="8" fill="#3C6670"/><path d="M243 34 v58 M200 63 h86" stroke="#243C42" stroke-width="4"/>
+  <circle cx="226" cy="50" r="3" fill="#FFF4D8" opacity=".7"/><circle cx="266" cy="74" r="2" fill="#FFF4D8" opacity=".6"/>
+  <path d="M160 0 v18" stroke="#1A2C31" stroke-width="2"/>
+  <path d="M146 18 h28 l-6 12 h-16 z" fill="#E97860"/><circle cx="160" cy="32" r="4" fill="#FFE9A8"/>
+  <rect x="0" y="160" width="320" height="40" fill="url(#wood)"/>
+  <g stroke="#5A351B" stroke-width="1.2" opacity=".6"><path d="M0 172 H320 M0 186 H320 M60 160 v12 M150 172 v14 M240 160 v12 M100 186 v14 M280 186 v14"/></g>
+  <g transform="translate(150 138)">
+    <path d="M-34 0 L 34 0" stroke="#238F84" stroke-width="5" stroke-linecap="round"/>
+    <path d="M-30 1 Q 0 16 30 1" fill="none" stroke="#2FA89B" stroke-width="4"/>
+    <circle cx="-34" cy="0" r="4" fill="#C98A55"/><circle cx="34" cy="0" r="4" fill="#C98A55"/>
+    <path d="M0 10 V 22" stroke="#B9822F" stroke-width="3"/><rect x="-14" y="20" width="28" height="6" rx="3" fill="#8A5634"/>
+  </g>
+  <g transform="translate(134 98) rotate(-10)">
+    <rect width="30" height="26" rx="3" fill="#F2BD55"/><path d="M15 0 v26 M0 13 h30" stroke="#7A4A22" stroke-width="2.4"/>
+  </g>
+  <path d="M108 112 q 14 -20 30 -12" fill="none" stroke="#FFF4D8" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" opacity=".7"/>
+</svg>
