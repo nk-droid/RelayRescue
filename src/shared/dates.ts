@@ -28,8 +28,7 @@ export const isDayKey = (value: unknown): value is DayKey => {
 export const dayKeyOf = (ms: number): DayKey =>
   new Date(ms).toISOString().slice(0, 10);
 
-export const dayStart = (day: DayKey): number =>
-  Date.parse(`${day}T00:00:00Z`);
+export const dayStart = (day: DayKey): number => Date.parse(`${day}T00:00:00Z`);
 
 export const dayEnd = (day: DayKey): number => dayStart(day) + DAY_MS;
 
