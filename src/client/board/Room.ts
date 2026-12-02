@@ -565,6 +565,14 @@ export class Room extends Phaser.Scene {
     };
   }
 
+  /** Height of the cloth at world x: where a resting parcel sits. */
+  private netSurfaceAt(c: CatcherView, depth: number, x: number): number {
+    const { ax, ay, bx, cy } = this.netAnchors(c, depth);
+    const t = Math.min(1, Math.max(0, (x - ax) / (bx - ax)));
+    const ctrlY = 2 * cy - ay;
+    return (1 - t) * (1 - t) * ay + 2 * (1 - t) * t * ctrlY + t * t * ay;
+  }
+
   private curvePoints(
     c: CatcherView,
     depth: number,
@@ -989,14 +997,9 @@ export class Room extends Phaser.Scene {
           onUpdate: (tw) => {
             const t = tw.getValue() ?? 0;
             const x = startX + d.drift * Math.min(1, t * 1.6);
+            const surface = this.netSurfaceAt(this.catcher, this.netDepth, x);
             this.setParcel(
-              {
-                x,
-                y:
-                  contact.catcherY -
-                  this.netDepth +
-                  (this.look?.radius ?? 0.035) * 0.9,
-              },
+              { x, y: surface + (this.look?.radius ?? 0.035) * 0.9 },
               this.parcelSpin * (1 - t)
             );
           },
