@@ -1110,7 +1110,9 @@ export class Play {
       replace(
         summary,
         icon('check'),
-        l ? `Safe for the next receiver · ${l.windowLabel} catch window` : ''
+        l
+          ? `Certified safe for the next receiver · ${l.windowLabel} window`
+          : ''
       );
       room?.showArcs(m.launches, id, (inc) => setupFrom(m, inc));
       replace(
@@ -1148,9 +1150,7 @@ export class Play {
         text: `Prepare the handoff · hand #${r.hopNumber}`,
       }),
       h('h2', { text: 'How should it fly to the next player?' }),
-      h('p', {
-        text: 'All nine launches are certified catchable. The dotted line shows the full flight; teal marks where it can be caught.',
-      }),
+      preview,
       grid,
       summary,
       this.sendButton(false)
