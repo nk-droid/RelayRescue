@@ -1,0 +1,2 @@
+/** The expanded game. */
+export {};

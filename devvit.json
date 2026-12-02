@@ -1,0 +1,76 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "relay-rescue",
+  "permissions": {
+    "redis": true,
+    "reddit": true
+  },
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": {
+        "inline": true,
+        "entry": "splash.html",
+        "height": "tall"
+      },
+      "game": {
+        "entry": "game.html"
+      }
+    }
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Relay Rescue: Daily post setup",
+        "description": "Turn the 00:00 UTC daily post on or off, or pause gameplay",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/setup"
+      },
+      {
+        "label": "Relay Rescue: Post today's parcel",
+        "description": "Run the daily publisher now (it never posts twice for one day)",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post-today"
+      },
+      {
+        "label": "Relay Rescue: Today's status",
+        "description": "Posting state, today's manifest, outbox incidents and recent operations",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/status"
+      }
+    ]
+  },
+  "forms": {
+    "setupForm": "/internal/form/setup",
+    "statusForm": "/internal/form/status"
+  },
+  "triggers": {
+    "onAppInstall": "/internal/triggers/install",
+    "onAppUpgrade": "/internal/triggers/upgrade",
+    "onPostDelete": "/internal/triggers/post-delete",
+    "onModAction": "/internal/triggers/mod-action"
+  },
+  "scheduler": {
+    "tasks": {
+      "dispatch": {
+        "endpoint": "/internal/scheduler/dispatch",
+        "cron": "*/5 * * * *"
+      },
+      "prepare": {
+        "endpoint": "/internal/scheduler/prepare",
+        "cron": "50 23 * * *"
+      }
+    }
+  },
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch"
+  }
+}
