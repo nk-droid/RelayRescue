@@ -215,6 +215,11 @@ export class Room extends Phaser.Scene {
       })
       .setDepth(D.fx);
     this.scale.on('resize', () => this.relayout());
+    this.layout = makeLayout(
+      this.scale.width,
+      this.scale.height,
+      this.layout.ratio
+    );
     this.markReady();
   }
 
@@ -272,8 +277,9 @@ export class Room extends Phaser.Scene {
     this.repaint();
   }
 
+  /** Safe before the scene boots: only the pixel ratio is recorded. */
   setRatio(ratio: number): void {
-    this.layout = makeLayout(this.scale.width, this.scale.height, ratio);
+    this.layout = makeLayout(this.layout.w, this.layout.h, ratio);
   }
 
   setLook(look: RoomLook): void {
@@ -733,19 +739,27 @@ export class Room extends Phaser.Scene {
     const c = this.ghost;
     if (!c || !this.look) return;
     const L = this.layout;
+    const r = L.ratio;
     const pts = this.curvePoints(c, 0, 0).map((p) => ({
       x: L.x(p.x),
       y: L.y(p.y),
     }));
-    const pulse = 0.35 + Math.sin(this.clock / 300) * 0.15;
-    g.lineStyle(L.len(0.012), CREAM, pulse);
+    const pulse = 0.55 + Math.sin(this.clock / 280) * 0.2;
+    // A glowing outline of a safe net: cloth, anchors and handle.
+    g.lineStyle(L.len(0.03), TEAL_LIGHT, pulse * 0.25);
     g.strokePoints(vecs(pts), false);
-    g.lineStyle(Math.max(1, 1.5 * L.ratio), TEAL, pulse + 0.2);
-    const r = L.ratio;
-    for (let i = 0; i < pts.length; i += 2) {
-      const p = pts[i];
-      if (p) g.strokeCircle(p.x, p.y, 2 * r);
+    g.lineStyle(Math.max(2, 3 * r), CREAM, pulse);
+    for (let i = 0; i < pts.length - 1; i += 2) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (a && b) g.lineBetween(a.x, a.y, b.x, b.y);
     }
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    g.fillStyle(CREAM, pulse);
+    if (first) g.fillCircle(first.x, first.y, 4 * r);
+    if (last) g.fillCircle(last.x, last.y, 4 * r);
+    g.lineStyle(Math.max(2, 2.5 * r), CREAM, pulse);
     g.strokeCircle(L.x(c.x), L.y(c.y - 0.055), Math.max(14 * r, L.len(0.035)));
   }
 

@@ -1,0 +1,1508 @@
+import type {
+  ReceiptView,
+  ReservationView,
+  SendResponse,
+  StampStyle,
+} from '../../shared/api.ts';
+import { clearances } from '../../shared/core/absorber.ts';
+import { HOPS_TO_DELIVER, TENSION_MAX } from '../../shared/core/constants.ts';
+import { FlightRun, type Controls } from '../../shared/core/flight.ts';
+import { clamp } from '../../shared/core/quantize.ts';
+import type {
+  CatchOutcome,
+  CatchResult,
+  CatchSetup,
+  IncomingVector,
+  MissSide,
+} from '../../shared/core/types.ts';
+import type { TrainingParcel } from '../../shared/content/training.ts';
+import { formatCountdown } from '../../shared/dates.ts';
+import {
+  ANGLE_NAMES,
+  POWER_NAMES,
+  launchId,
+  type DailyManifest,
+} from '../../shared/manifest.ts';
+import { api, ApiError, newKey, serverNow, withRetry } from '../api.ts';
+import { sfx, unlockAudio } from '../audio.ts';
+import type { BoardHost } from '../board/host.ts';
+import { local } from '../state/local.ts';
+import { reducedMotion } from '../state/settings.ts';
+import { arcGlyph, arcPreview, scoreRing, stampImg } from './art.ts';
+import { button, h, icon, iconButton, plural, replace } from './dom.ts';
+import { errorCopy } from './errors.ts';
+import { receiverCopy, tensionWord, verdictFor } from './text.ts';
+
+/** What a play session is about. Only `official` ever talks to the relay. */
+export type PlaySession =
+  | {
+      kind: 'official';
+      manifest: DailyManifest;
+      reservation: ReservationView;
+      stampStyle: string;
+    }
+  | {
+      kind: 'practice';
+      manifest: DailyManifest | null;
+      setup: CatchSetup;
+      label: string;
+      stamps: string[];
+      challengeId: string;
+    }
+  | {
+      kind: 'training';
+      parcel: TrainingParcel;
+      setup: CatchSetup;
+      tutorial: boolean;
+    };
+
+export type PlayHooks = {
+  loadHost: () => Promise<BoardHost>;
+  onExit: () => void;
+  onJourney: (chainId: string) => void;
+  onCatchToday: () => void;
+  onTraining: () => void;
+  onReplay: (
+    setup: CatchSetup,
+    manifest: DailyManifest | null,
+    stamps: string[]
+  ) => void;
+  onShare: (text: string) => void;
+  onSound: () => void;
+  onExpired: () => void;
+};
+
+type Phase =
+  | 'loading'
+  | 'preflight'
+  | 'starting'
+  | 'flying'
+  | 'verifying'
+  | 'result'
+  | 'outgoing'
+  | 'sending'
+  | 'checking'
+  | 'sent'
+  | 'ended';
+
+const HANDLE_DROP = 0.055;
+const KEY_STEP = 0.01;
+
+export const setupFrom = (
+  m: DailyManifest,
+  incoming: IncomingVector
+): CatchSetup => ({
+  incoming,
+  geometry: m.geometry,
+  material: m.material,
+  gravity: m.gravity,
+  windAx: m.windAx,
+});
+
+export class Play {
+  readonly root = h('section', {
+    class: 'screen play',
+    label: 'Catch the parcel',
+  });
+  private readonly hooks: PlayHooks;
+  private readonly titleB = h('b');
+  private readonly titleS = h('span');
+  private readonly pips = h('div', { class: 'pips', role: 'img' });
+  private readonly timer = h('span', {
+    class: 'chip dark timer',
+    hidden: true,
+  });
+  private readonly tries = h('span', { class: 'tries' });
+  private readonly origin = h('span', { class: 'origin' });
+  private readonly meta = h('div', { class: 'play-meta', hidden: true });
+  private readonly stage = h('div', {
+    class: 'stage',
+    label: 'Playfield. Drag the gold handle or use the arrow keys.',
+  });
+  private readonly hint = h('div', { class: 'hint', live: 'polite' });
+  private readonly coachBox = h('div', { class: 'coach', hidden: true });
+  private readonly windChip = h('span', {
+    class: 'chip dark wind-chip',
+    hidden: true,
+  });
+  private readonly sheet = h('div', {
+    class: 'sheet',
+    hidden: true,
+    role: 'dialog',
+  });
+  private readonly slider = h('input', {
+    attrs: {
+      type: 'range',
+      min: '0',
+      max: String(TENSION_MAX),
+      step: '1',
+      'aria-label': 'Net tension, soft to firm',
+    },
+  });
+  private readonly tensionOut = h('output');
+  private readonly readyBtn: HTMLButtonElement;
+  private readonly soundBtn: HTMLButtonElement;
+  private host: BoardHost | null = null;
+  private session: PlaySession | null = null;
+  private setup: CatchSetup | null = null;
+  private phase: Phase = 'loading';
+  private controls: Controls = { x: 0.5, y: 0.34, tension: 8 };
+  private run: FlightRun | null = null;
+  private spin = 0;
+  private attempt: { id: string; nonce: string; expiresAt: string } | null =
+    null;
+  private reservation: ReservationView | null = null;
+  private receipt: ReceiptView | null = null;
+  private localOutcome: CatchOutcome | null = null;
+  private choice: string | null = null;
+  private grabbing = false;
+  private grab = { dx: 0, dy: HANDLE_DROP };
+  private held = new Set<string>();
+  private coachStep = 0;
+  private startKey: string | null = null;
+  private finishKey: string | null = null;
+
+  constructor(hooks: PlayHooks) {
+    this.hooks = hooks;
+    this.soundBtn = iconButton('soundOn', 'Sound', () => hooks.onSound());
+    this.readyBtn = button('Ready', 'primary', () => void this.ready(), {
+      class: 'btn-big',
+      attrs: { 'aria-keyshortcuts': 'Space' },
+    });
+    const minus = iconButton('left', 'Softer ([ key)', () =>
+      this.nudgeTension(-1)
+    );
+    replace(minus, h('span', { text: '−', attrs: { 'aria-hidden': 'true' } }));
+    const plus = iconButton('right', 'Firmer (] key)', () =>
+      this.nudgeTension(1)
+    );
+    replace(plus, h('span', { text: '+', attrs: { 'aria-hidden': 'true' } }));
+    this.slider.addEventListener('input', () => {
+      this.setTension(Number(this.slider.value));
+    });
+    const pad = h('div', {
+      class: 'pad',
+      role: 'group',
+      label: 'Move the catcher',
+    });
+    for (const [name, dx, dy, label] of [
+      ['left', -1, 0, 'Move left'],
+      ['up', 0, 1, 'Move up'],
+      ['down', 0, -1, 'Move down'],
+      ['right', 1, 0, 'Move right'],
+    ] as const) {
+      const b = iconButton(name, label, () => this.nudge(dx, dy));
+      b.addEventListener('pointerdown', () => this.held.add(name));
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
+        b.addEventListener(ev, () => this.held.delete(name));
+      }
+      pad.append(b);
+    }
+    const controls = h(
+      'div',
+      { class: 'controls' },
+      h(
+        'div',
+        { class: 'tension' },
+        h(
+          'div',
+          { class: 'tension-label' },
+          h('span', { text: 'Net tension' }),
+          this.tensionOut
+        ),
+        minus,
+        h(
+          'div',
+          { class: 'slider' },
+          this.slider,
+          h(
+            'div',
+            { class: 'ends', attrs: { 'aria-hidden': 'true' } },
+            h('span', { text: 'Soft' }),
+            h('span', { text: 'Firm' })
+          )
+        ),
+        plus
+      ),
+      h('div', { class: 'action-row' }, pad, this.readyBtn)
+    );
+    this.stage.append(this.hint, this.coachBox, this.windChip);
+    this.root.append(
+      h(
+        'header',
+        { class: 'play-top' },
+        iconButton('back', 'Back', () => this.exit()),
+        h('div', { class: 'play-title' }, this.titleB, this.titleS),
+        this.soundBtn,
+        this.meta
+      ),
+      h(
+        'div',
+        { class: 'play-body' },
+        this.stage,
+        h('div', { class: 'side' }, controls, this.sheet)
+      )
+    );
+    this.meta.append(
+      h('span', { class: 'meta-tries' }, this.pips, this.tries),
+      this.origin,
+      this.timer
+    );
+    this.root.hidden = true;
+    this.bindPointer();
+    document.addEventListener('keydown', (e) => this.onKey(e));
+    document.addEventListener('keyup', (e) =>
+      this.held.delete(this.keyName(e.key) ?? '')
+    );
+    document.addEventListener('visibilitychange', () => this.onVisibility());
+    window.setInterval(() => this.tickTimer(), 250);
+  }
+
+  setSound(on: boolean): void {
+    replace(this.soundBtn, icon(on ? 'soundOn' : 'soundOff'));
+    this.soundBtn.setAttribute(
+      'aria-label',
+      on ? 'Sound on. Turn off' : 'Sound off. Turn on'
+    );
+  }
+
+  get visible(): boolean {
+    return !this.root.hidden;
+  }
+
+  hide(): void {
+    this.root.hidden = true;
+    this.host?.setActive(false);
+  }
+
+  /** Warm the Phaser chunk early so the first round opens quickly. */
+  async prepare(): Promise<BoardHost> {
+    if (this.host) return this.host;
+    this.host = await this.hooks.loadHost();
+    return this.host;
+  }
+
+  // ------------------------------------------------------------- opening
+
+  async open(
+    session: PlaySession,
+    resumeAt?: 'outgoing' | 'abandon' | 'checking'
+  ): Promise<void> {
+    this.session = session;
+    this.root.hidden = false;
+    this.closeSheet();
+    this.phase = 'loading';
+    this.hint.textContent = 'Opening the workshop…';
+    const host = await this.prepare();
+    host.setActive(true);
+    const room = host.room;
+    await room.ready;
+    room.reducedMotion = reducedMotion();
+    this.reservation = session.kind === 'official' ? session.reservation : null;
+    this.receipt = this.reservation?.receipt ?? null;
+    this.attempt = null;
+    this.choice = null;
+    const setup = this.setupOf(session);
+    this.setup = setup;
+    if (!setup) {
+      this.showEnded('WITHDRAWN');
+      return;
+    }
+    const stamps = this.stampsOf(session);
+    room.setLook({
+      theme:
+        session.kind === 'training'
+          ? 'workshop'
+          : (session.manifest?.themeId ?? 'workshop'),
+      material: setup.material.id,
+      netWidth: setup.geometry.netWidth,
+      radius: setup.geometry.radius,
+      incoming: setup.incoming,
+      windAx: setup.windAx,
+      stamps: stamps as StampStyle[],
+    });
+    room.relayout();
+    this.windChip.hidden = setup.windAx === 0;
+    replace(
+      this.windChip,
+      icon('wind'),
+      setup.windAx > 0 ? 'Breeze →' : '← Breeze'
+    );
+    this.renderHeader();
+    room.setGhost(
+      session.kind === 'training' && session.tutorial
+        ? this.ghostOf(session.parcel)
+        : null
+    );
+    room.setCatcherVisible(true);
+    room.clearArcs();
+    this.setTension(this.controls.tension);
+    if (resumeAt === 'outgoing' && this.receipt) {
+      this.toPreflight(false);
+      room.setParcel(
+        { x: this.controls.x, y: this.controls.y + setup.geometry.radius },
+        0
+      );
+      this.showOutgoing();
+      return;
+    }
+    if (resumeAt === 'checking') {
+      this.toPreflight(false);
+      this.showChecking();
+      return;
+    }
+    this.toPreflight(true);
+    if (resumeAt === 'abandon') this.showAbandon();
+    if (session.kind === 'training' && session.tutorial) this.coach(1);
+  }
+
+  private setupOf(s: PlaySession): CatchSetup | null {
+    if (s.kind === 'official') {
+      return s.reservation.incoming
+        ? setupFrom(s.manifest, s.reservation.incoming)
+        : null;
+    }
+    return s.setup;
+  }
+
+  private stampsOf(s: PlaySession): string[] {
+    if (s.kind === 'official')
+      return s.reservation.incomingStamps.map((x) => x.styleId);
+    if (s.kind === 'practice') return s.stamps;
+    return [];
+  }
+
+  private ghostOf(p: TrainingParcel): {
+    x: number;
+    y: number;
+    tension: number;
+  } {
+    return {
+      x: p.ghost.x1000 / 1000,
+      y: p.ghost.y1000 / 1000,
+      tension: p.ghost.tensionIndex,
+    };
+  }
+
+  private renderHeader(): void {
+    const s = this.session;
+    if (!s) return;
+    this.meta.hidden = s.kind !== 'official';
+    this.timer.hidden = s.kind !== 'official';
+    if (s.kind === 'official') {
+      const r = this.reservation ?? s.reservation;
+      this.titleB.textContent = "Today's parcel";
+      this.titleS.textContent = `Catch it to become safe hand #${r.hopNumber}`;
+      this.origin.textContent =
+        r.source === 'SYSTEM_SEED'
+          ? 'First parcel on this route'
+          : `From safe hand #${r.hopNumber - 1}`;
+      replace(
+        this.pips,
+        ...[0, 1, 2].map((i) =>
+          h('span', { class: `pip ${i < r.attemptCount ? 'used' : ''}` })
+        )
+      );
+      this.tries.textContent = `${plural(r.attemptsLeft, 'try', 'tries')} left`;
+      this.pips.setAttribute('aria-hidden', 'true');
+    } else if (s.kind === 'practice') {
+      this.titleB.textContent = s.label;
+      this.titleS.textContent = 'Practice · nothing official changes';
+    } else {
+      this.titleB.textContent = s.tutorial
+        ? 'Training: your first catch'
+        : s.parcel.name;
+      this.titleS.textContent = 'Training parcel · never uses an official try';
+    }
+  }
+
+  private tickTimer(): void {
+    const r = this.reservation;
+    if (!r || this.timer.hidden || !this.visible) return;
+    const left = Date.parse(r.expiresAt) - serverNow();
+    replace(this.timer, icon('clock'), formatCountdown(left));
+    this.timer.classList.toggle('low', left < 30_000);
+    this.timer.setAttribute(
+      'aria-label',
+      `Reservation ends in ${formatCountdown(left)}`
+    );
+    const live = r.status === 'ACTIVE' || r.status === 'CAUGHT';
+    if (
+      left <= 0 &&
+      live &&
+      ['preflight', 'result', 'outgoing'].includes(this.phase)
+    ) {
+      this.reservation = { ...r, status: 'EXPIRED', endedReason: 'LEASE' };
+      this.showEnded('LEASE');
+    }
+  }
+
+  // ------------------------------------------------------------ controls
+
+  private get room() {
+    return this.host?.room ?? null;
+  }
+
+  private canMove(): boolean {
+    return this.phase === 'preflight' || this.phase === 'flying';
+  }
+
+  private clampToBounds(x: number, y: number): { x: number; y: number } {
+    const g = this.setup?.geometry;
+    if (!g) return { x, y };
+    return {
+      x: Math.round(clamp(x, g.minX, g.maxX) * 1000) / 1000,
+      y: Math.round(clamp(y, g.minY, g.maxY) * 1000) / 1000,
+    };
+  }
+
+  private moveTo(x: number, y: number): void {
+    const p = this.clampToBounds(x, y);
+    this.controls = { ...this.controls, ...p };
+    if (this.phase === 'preflight') this.drawPreflight();
+    if (this.coachStep === 1 && this.session?.kind === 'training') {
+      const g = this.ghostOf(this.session.parcel);
+      if (Math.abs(g.x - p.x) < 0.05 && Math.abs(g.y - p.y) < 0.06)
+        this.coach(2);
+    }
+  }
+
+  private nudge(dx: number, dy: number, step = KEY_STEP * 2): void {
+    if (this.phase !== 'preflight') return;
+    unlockAudio();
+    this.moveTo(this.controls.x + dx * step, this.controls.y + dy * step);
+  }
+
+  private setTension(t: number): void {
+    const v = Math.round(clamp(t, 0, TENSION_MAX));
+    const changed = v !== this.controls.tension;
+    this.controls = { ...this.controls, tension: v };
+    this.slider.value = String(v);
+    this.slider.setAttribute('aria-valuetext', `${tensionWord(v)}, ${v} of 20`);
+    this.tensionOut.textContent = `${tensionWord(v)} · ${v}`;
+    if (changed) sfx.tension(v);
+    if (this.phase === 'preflight') this.drawPreflight();
+    if (changed && this.coachStep === 2) this.coach(3);
+  }
+
+  private nudgeTension(d: number): void {
+    unlockAudio();
+    if (this.canMove()) this.setTension(this.controls.tension + d);
+  }
+
+  private bindPointer(): void {
+    const world = (e: PointerEvent): { x: number; y: number } | null => {
+      if (!this.host) return null;
+      const rect = this.stage.getBoundingClientRect();
+      return this.host.toWorld(e.clientX - rect.left, e.clientY - rect.top);
+    };
+    this.stage.addEventListener('pointerdown', (e) => {
+      // Only the playfield itself drives the catcher, never its overlays.
+      if (!this.canMove() || !(e.target instanceof HTMLCanvasElement)) return;
+      unlockAudio();
+      const w = world(e);
+      if (!w) return;
+      const shown =
+        this.phase === 'flying' && this.run
+          ? this.run.sim.catcher
+          : this.controls;
+      const hx = shown.x;
+      const hy = shown.y - HANDLE_DROP;
+      const near =
+        Math.abs(w.x - hx) < 0.18 && w.y > hy - 0.12 && w.y < shown.y + 0.1;
+      // Grab by the centre handle; a tap elsewhere brings the handle there.
+      this.grab = near
+        ? { dx: hx - w.x, dy: shown.y - w.y }
+        : { dx: 0, dy: HANDLE_DROP };
+      this.grabbing = true;
+      this.stage.setPointerCapture(e.pointerId);
+      this.moveTo(w.x + this.grab.dx, w.y + this.grab.dy);
+      e.preventDefault();
+    });
+    this.stage.addEventListener('pointermove', (e) => {
+      if (!this.grabbing || !this.canMove()) return;
+      const w = world(e);
+      if (w) this.moveTo(w.x + this.grab.dx, w.y + this.grab.dy);
+    });
+    const end = (): void => {
+      this.grabbing = false;
+      if (this.phase === 'preflight') this.drawPreflight();
+    };
+    this.stage.addEventListener('pointerup', end);
+    this.stage.addEventListener('pointercancel', end);
+  }
+
+  private keyName(key: string): string | null {
+    return key === 'ArrowLeft'
+      ? 'left'
+      : key === 'ArrowRight'
+        ? 'right'
+        : key === 'ArrowUp'
+          ? 'up'
+          : key === 'ArrowDown'
+            ? 'down'
+            : null;
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    if (!this.visible || document.querySelector('.modal-back')) return;
+    const name = this.keyName(e.key);
+    if (name && this.canMove()) {
+      e.preventDefault();
+      unlockAudio();
+      if (this.phase === 'preflight') {
+        const step = e.shiftKey ? KEY_STEP * 4 : KEY_STEP;
+        const d = { left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1] }[
+          name as 'left'
+        ] ?? [0, 0];
+        this.nudge(d[0] ?? 0, d[1] ?? 0, step);
+      } else {
+        this.held.add(name);
+      }
+      return;
+    }
+    if (e.key === '[' || e.key === ']') {
+      e.preventDefault();
+      this.nudgeTension(e.key === '[' ? -1 : 1);
+      return;
+    }
+    if (e.key === ' ' && this.phase === 'preflight') {
+      const target = e.target as HTMLElement | null;
+      if (target && target.tagName === 'BUTTON' && target !== this.readyBtn)
+        return;
+      e.preventDefault();
+      void this.ready();
+    }
+  }
+
+  private onVisibility(): void {
+    if (!this.visible) return;
+    if (document.hidden) {
+      this.host?.setActive(false);
+      return;
+    }
+    this.host?.setActive(true);
+    if (
+      this.phase === 'flying' &&
+      this.attempt &&
+      serverNow() > Date.parse(this.attempt.expiresAt)
+    ) {
+      if (this.room) this.room.tick = null;
+      this.showAbandon();
+    }
+  }
+
+  private drawPreflight(): void {
+    const room = this.room;
+    if (!room) return;
+    room.setCatcher(
+      {
+        x: this.controls.x,
+        y: this.controls.y,
+        tension: this.controls.tension,
+      },
+      this.grabbing
+    );
+  }
+
+  private faintTrail(): { x: number; y: number }[] {
+    const s = this.setup;
+    if (!s) return [];
+    const out: { x: number; y: number }[] = [];
+    const { x0, y0, vx0, vy0 } = s.incoming;
+    // Show the launch direction and the climb, never where it lands.
+    const apex = Math.max(0.12, vy0 / s.gravity);
+    for (let t = 0.05; t <= apex * 0.85; t += 0.05) {
+      out.push({
+        x: x0 + vx0 * t + 0.5 * s.windAx * t * t,
+        y: y0 + vy0 * t - 0.5 * s.gravity * t * t,
+      });
+    }
+    return out;
+  }
+
+  private toPreflight(resetParcel: boolean): void {
+    const room = this.room;
+    if (!room || !this.setup) return;
+    this.phase = 'preflight';
+    this.run = null;
+    this.spin = 0;
+    room.tick = null;
+    if (resetParcel) room.parcelAtLauncher();
+    room.setFaintTrail(this.faintTrail());
+    room.setGuide(true);
+    room.clearArcs();
+    this.controls = {
+      ...this.controls,
+      ...this.clampToBounds(this.controls.x, this.controls.y),
+    };
+    this.drawPreflight();
+    this.readyBtn.disabled = false;
+    replace(this.readyBtn, h('span', { text: 'Ready' }));
+    this.hint.textContent =
+      this.session?.kind === 'official'
+        ? `${plural(this.reservation?.attemptsLeft ?? 3, 'try', 'tries')} on this parcel. Place the net, then Ready.`
+        : 'Place the net under its path, then press Ready.';
+  }
+
+  // -------------------------------------------------------------- flight
+
+  private async ready(): Promise<void> {
+    if (this.phase !== 'preflight' || !this.setup) return;
+    unlockAudio();
+    sfx.ready();
+    this.coachBox.hidden = true;
+    this.hint.hidden = false;
+    const s = this.session;
+    if (s?.kind === 'official' && this.reservation) {
+      this.phase = 'starting';
+      this.readyBtn.disabled = true;
+      this.hint.textContent = 'Issuing a try…';
+      const pre = this.preflight();
+      this.startKey ??= newKey();
+      try {
+        const r = await withRetry(() =>
+          api.start(this.reservation?.id ?? '', this.startKey ?? newKey(), pre)
+        );
+        this.startKey = null;
+        this.attempt = {
+          id: r.attemptId,
+          nonce: r.nonce,
+          expiresAt: r.expiresAt,
+        };
+        this.reservation = r.reservation;
+        this.renderHeader();
+      } catch (e) {
+        this.startKey = null;
+        this.phase = 'preflight';
+        this.readyBtn.disabled = false;
+        this.handleError(e);
+        return;
+      }
+    }
+    this.launch();
+  }
+
+  private preflight(): {
+    targetX1000: number;
+    targetY1000: number;
+    tensionIndex: number;
+  } {
+    return {
+      targetX1000: Math.round(this.controls.x * 1000),
+      targetY1000: Math.round(this.controls.y * 1000),
+      tensionIndex: this.controls.tension,
+    };
+  }
+
+  private launch(): void {
+    const room = this.room;
+    if (!room || !this.setup) return;
+    this.run = new FlightRun(this.setup, this.controls);
+    this.phase = 'flying';
+    this.readyBtn.disabled = true;
+    replace(this.readyBtn, h('span', { text: 'In flight…' }));
+    this.hint.textContent = 'Keep steering if you need to!';
+    room.setFaintTrail([]);
+    room.clearTrail();
+    room.playLaunch();
+    sfx.launch();
+    room.tick = (ms) => this.frame(ms);
+  }
+
+  private flightInput(): Controls {
+    const run = this.run;
+    if (!run || this.held.size === 0) return this.controls;
+    const c = run.sim.catcher;
+    let dx = 0;
+    let dy = 0;
+    if (this.held.has('left')) dx -= 1;
+    if (this.held.has('right')) dx += 1;
+    if (this.held.has('up')) dy += 1;
+    if (this.held.has('down')) dy -= 1;
+    const target = this.clampToBounds(c.x + dx * 0.1, c.y + dy * 0.1);
+    this.controls = { ...this.controls, ...target };
+    return this.controls;
+  }
+
+  private frame(ms: number): void {
+    const run = this.run;
+    const room = this.room;
+    if (!run || !room || this.phase !== 'flying') return;
+    run.advance(ms, () => this.flightInput());
+    const v = run.view();
+    this.spin += run.sim.parcel.vx * (ms / 1000) * 5;
+    room.setCatcher(
+      { x: v.catcher.x, y: v.catcher.y, tension: run.sim.tension },
+      this.grabbing
+    );
+    room.setParcel(v.parcel, this.spin);
+    if (run.done && run.outcome) void this.landed(run.outcome);
+  }
+
+  private async landed(outcome: CatchOutcome): Promise<void> {
+    const room = this.room;
+    const run = this.run;
+    if (!room || !run) return;
+    room.tick = null;
+    this.phase = 'verifying';
+    this.localOutcome = outcome;
+    this.hint.textContent = '';
+    if (outcome.contact) {
+      room.setCatcher(
+        {
+          x: outcome.contact.catcherX,
+          y: outcome.contact.catcherY,
+          tension: outcome.contact.tensionIndex,
+        },
+        false
+      );
+      sfx.stretch((outcome.diagnostics?.compression ?? 0) / 0.24);
+    }
+    if (outcome.result === 'SAFE') sfx.safe();
+    else if (outcome.result === 'SHOCK') sfx.twang();
+    else if (outcome.result === 'SIDE_ESCAPE') sfx.slide();
+    else sfx.thud();
+    const animated = new Promise<void>((resolve) =>
+      room.playOutcome(outcome, resolve)
+    );
+    const s = this.session;
+    if (s?.kind !== 'official' || !this.attempt) {
+      await animated;
+      this.showPractice(outcome);
+      return;
+    }
+    this.hint.textContent = 'Checking the catch…';
+    this.finishKey = newKey();
+    const verified = this.verify(run);
+    const [receipt] = await Promise.all([verified, animated]);
+    this.hint.textContent = '';
+    if (receipt) this.showOfficial(receipt);
+  }
+
+  private async verify(run: FlightRun): Promise<ReceiptView | null> {
+    const a = this.attempt;
+    if (!a) return null;
+    for (let i = 0; i < 4; i += 1) {
+      try {
+        const r = await withRetry(() =>
+          api.finish(a.id, a.nonce, run.frames, this.finishKey ?? newKey())
+        );
+        this.reservation = r.reservation;
+        this.receipt = r.receipt.result === 'SAFE' ? r.receipt : null;
+        this.renderHeader();
+        return r.receipt;
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'NETWORK' && i < 3) {
+          await new Promise((res) => setTimeout(res, 800 * (i + 1)));
+          continue;
+        }
+        this.handleError(e);
+        return null;
+      }
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ results
+
+  private openSheet(...children: (Node | null | false)[]): void {
+    replace(this.sheet, h('div', { class: 'sheet-inner' }, ...children));
+    this.sheet.hidden = false;
+    window.setTimeout(
+      () =>
+        this.sheet
+          .querySelector<HTMLElement>('.btn-primary, .btn-teal, .btn')
+          ?.focus(),
+      60
+    );
+  }
+
+  private closeSheet(): void {
+    this.sheet.hidden = true;
+    replace(this.sheet);
+  }
+
+  private verdictBlock(
+    result: CatchResult,
+    missSide: MissSide | null
+  ): HTMLElement {
+    const rim =
+      result === 'MISS' &&
+      this.localOutcome?.contact !== null &&
+      this.localOutcome?.contact !== undefined;
+    const v = verdictFor(result, missSide, rim);
+    return h(
+      'div',
+      { class: 'verdict' },
+      h(
+        'div',
+        { class: `verdict-icon ${result === 'SAFE' ? 'safe' : 'fail'}` },
+        icon(v.icon)
+      ),
+      h('div', {}, h('h2', { text: v.title }), h('p', { text: v.detail }))
+    );
+  }
+
+  private breakdown(): HTMLElement | null {
+    const o = this.localOutcome;
+    if (!o?.contact || !o.diagnostics) return null;
+    const c = clearances(o.contact, o.diagnostics);
+    const bar = (label: string, v: number) =>
+      h(
+        'div',
+        { class: 'bar' },
+        h('span', { text: `${label} · ${Math.round(clamp(v, 0, 1) * 100)}%` }),
+        h('i', { attrs: { style: `--v:${Math.round(clamp(v, 0, 1) * 100)}%` } })
+      );
+    return h(
+      'div',
+      { class: 'bars' },
+      bar('Gentle stop', c.shock),
+      bar('Room to spare', c.depth),
+      bar('Centred', c.side)
+    );
+  }
+
+  private retryRow(): HTMLElement {
+    return h(
+      'div',
+      { class: 'row' },
+      button(
+        'Try again',
+        'primary',
+        () => {
+          this.closeSheet();
+          this.toPreflight(true);
+        },
+        { icon: 'refresh' }
+      ),
+      button('Done', 'secondary', () => this.exit())
+    );
+  }
+
+  private showPractice(o: CatchOutcome): void {
+    this.phase = 'result';
+    const s = this.session;
+    if (s?.kind === 'training' && s.tutorial) {
+      local.setTutorialDone();
+      this.coachBox.hidden = true;
+      this.room?.setGhost(null);
+    }
+    if (o.result === 'SAFE' && o.careScore !== null) {
+      let best: number | null = null;
+      if (s?.kind === 'practice') {
+        best = local.practiceBest(s.challengeId);
+        local.setPracticeBest(s.challengeId, o.careScore);
+      }
+      this.openSheet(
+        h('p', {
+          class: 'eyebrow',
+          text: s?.kind === 'training' ? 'Training catch' : 'Practice catch',
+        }),
+        h('div', { class: 'score' }, scoreRing(o.careScore), this.breakdown()),
+        h('p', {
+          text:
+            best !== null
+              ? `Your best on this parcel: ${Math.max(best, o.careScore)}.`
+              : 'Soft enough to stop it gently, firm enough to stop it in time.',
+        }),
+        s?.kind === 'training' && s.tutorial
+          ? h(
+              'div',
+              { class: 'row' },
+              button(
+                "Catch today's parcel",
+                'primary',
+                () => this.hooks.onCatchToday(),
+                { icon: 'parcel' }
+              ),
+              button('Another training parcel', 'secondary', () =>
+                this.hooks.onTraining()
+              )
+            )
+          : this.retryRow()
+      );
+      return;
+    }
+    const v = verdictFor(o.result, o.missSide, o.contact !== null);
+    this.openSheet(
+      h('p', {
+        class: 'eyebrow',
+        text: s?.kind === 'training' ? 'Training catch' : 'Practice catch',
+      }),
+      this.verdictBlock(o.result, o.missSide),
+      v.hint ? h('span', { class: 'hint-chip' }, icon('help'), v.hint) : null,
+      this.retryRow()
+    );
+  }
+
+  private showOfficial(receipt: ReceiptView): void {
+    const r = this.reservation;
+    if (receipt.result === 'SAFE' && receipt.careScore !== null) {
+      this.phase = 'result';
+      this.openSheet(
+        h('p', {
+          class: 'eyebrow',
+          text: `Try ${receipt.attemptNumber} of 3 · verified`,
+        }),
+        h(
+          'div',
+          { class: 'score' },
+          scoreRing(receipt.careScore),
+          this.breakdown()
+        ),
+        h('h2', { text: 'Catch saved. Choose its next launch.' }),
+        h(
+          'div',
+          { class: 'note' },
+          icon('help'),
+          'It becomes a community stamp only when you send it.'
+        ),
+        button('Choose its next launch', 'primary', () => this.showOutgoing(), {
+          class: 'btn-big btn-wide',
+          icon: 'send',
+        })
+      );
+      return;
+    }
+    const v = verdictFor(
+      receipt.result,
+      receipt.missSide,
+      this.localOutcome?.contact != null
+    );
+    const left = r?.attemptsLeft ?? 0;
+    if (left <= 0 || r?.status === 'FAILED') {
+      this.phase = 'ended';
+      this.openSheet(
+        this.verdictBlock(receipt.result, receipt.missSide),
+        v.hint ? h('span', { class: 'hint-chip' }, icon('help'), v.hint) : null,
+        h('h2', { text: 'That was your last official try' }),
+        h('p', {
+          text: 'The parcel goes back to the queue for the next player. You can keep practising on it.',
+        }),
+        this.practiceRow()
+      );
+      sfx.fail();
+      return;
+    }
+    this.phase = 'result';
+    this.openSheet(
+      h('p', {
+        class: 'eyebrow',
+        text: `Try ${receipt.attemptNumber} of 3 · verified`,
+      }),
+      this.verdictBlock(receipt.result, receipt.missSide),
+      v.hint ? h('span', { class: 'hint-chip' }, icon('help'), v.hint) : null,
+      h('p', {
+        text: `${plural(left, 'try', 'tries')} left on this same parcel.`,
+      }),
+      button(
+        'Try again',
+        'primary',
+        () => {
+          this.closeSheet();
+          this.toPreflight(true);
+        },
+        { class: 'btn-big btn-wide', icon: 'refresh' }
+      )
+    );
+  }
+
+  private practiceRow(): HTMLElement {
+    const s = this.session;
+    const setup = this.setup;
+    return h(
+      'div',
+      { class: 'row' },
+      setup && s?.kind === 'official'
+        ? button(
+            'Try the catch again',
+            'primary',
+            () => this.hooks.onReplay(setup, s.manifest, this.stampsOf(s)),
+            { icon: 'practice' }
+          )
+        : null,
+      button('Training parcel', 'secondary', () => this.hooks.onTraining()),
+      button('Home', 'secondary', () => this.exit())
+    );
+  }
+
+  // ----------------------------------------------------------- handoff
+
+  private showOutgoing(): void {
+    const s = this.session;
+    const r = this.reservation;
+    if (s?.kind !== 'official' || !r || !this.receipt) return;
+    this.phase = 'outgoing';
+    const delivering = r.hopNumber >= HOPS_TO_DELIVER;
+    const m = s.manifest;
+    const room = this.room;
+    room?.setGuide(false);
+    if (delivering) {
+      this.openSheet(
+        h('p', { class: 'eyebrow', text: 'Twelfth safe hand' }),
+        h('h2', { text: 'Deliver the parcel' }),
+        h('p', {
+          text: 'This parcel has crossed eleven stations. Your send delivers it to its destination; no next receiver is needed.',
+        }),
+        this.sendButton(true)
+      );
+      return;
+    }
+    if (!this.choice) {
+      const broad = m.launches.filter((l) => l.windowLabel === 'broad');
+      this.choice =
+        (broad.find((l) => l.angleIndex === 1) ?? broad[0] ?? m.launches[0])
+          ?.id ?? null;
+    }
+    const grid = h('div', {
+      class: 'launch-grid',
+      role: 'radiogroup',
+      label: 'Outgoing launch: angle by power',
+    });
+    grid.append(
+      h('span'),
+      ...POWER_NAMES.map((p) => h('span', { class: 'axis', text: p }))
+    );
+    const cells: HTMLButtonElement[] = [];
+    for (const a of [2, 1, 0]) {
+      grid.append(h('span', { class: 'axis', text: ANGLE_NAMES[a] ?? '' }));
+      for (const p of [0, 1, 2]) {
+        const id = launchId(a, p);
+        const l = m.launches.find((x) => x.id === id);
+        if (!l) continue;
+        const cell = h(
+          'button',
+          {
+            class: 'launch',
+            role: 'radio',
+            label: `${ANGLE_NAMES[a]} angle, ${POWER_NAMES[p]} power, ${l.windowLabel} catch window`,
+            onClick: () => select(id),
+            attrs: { 'aria-checked': String(id === this.choice) },
+          },
+          arcGlyph(a, p),
+          h(
+            'span',
+            {},
+            h('i', {
+              class: `wl ${l.windowLabel}`,
+              attrs: { 'aria-hidden': 'true' },
+            }),
+            l.windowLabel
+          )
+        );
+        cells.push(cell);
+        grid.append(cell);
+      }
+    }
+    const summary = h('p', { class: 'safe-line' });
+    const preview = h('div', { class: 'arc-box', role: 'img' });
+    const select = (id: string): void => {
+      this.choice = id;
+      sfx.tap();
+      cells.forEach((c, i) => {
+        const a = 2 - Math.floor(i / 3);
+        const p = i % 3;
+        c.setAttribute('aria-checked', String(launchId(a, p) === id));
+      });
+      const l = m.launches.find((x) => x.id === id);
+      replace(
+        summary,
+        icon('check'),
+        l ? `Safe for the next receiver · ${l.windowLabel} catch window` : ''
+      );
+      room?.showArcs(m.launches, id, (inc) => setupFrom(m, inc));
+      replace(
+        preview,
+        arcPreview(m.launches, id, (inc) => setupFrom(m, inc))
+      );
+      preview.setAttribute(
+        'aria-label',
+        l
+          ? `Preview: ${ANGLE_NAMES[l.angleIndex]} angle, ${POWER_NAMES[l.powerIndex]} power, ${l.windowLabel} catch window`
+          : ''
+      );
+    };
+    grid.addEventListener('keydown', (e) => {
+      const at = cells.findIndex(
+        (c) => c.getAttribute('aria-checked') === 'true'
+      );
+      const moves: Record<string, number> = {
+        ArrowLeft: -1,
+        ArrowRight: 1,
+        ArrowUp: -3,
+        ArrowDown: 3,
+      };
+      const d = moves[e.key];
+      if (d === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const next = cells[clamp(at + d, 0, cells.length - 1)];
+      next?.click();
+      next?.focus();
+    });
+    this.openSheet(
+      h('p', {
+        class: 'eyebrow',
+        text: `Prepare the handoff · hand #${r.hopNumber}`,
+      }),
+      h('h2', { text: 'How should it fly to the next player?' }),
+      h('p', {
+        text: 'All nine launches are certified catchable. The dotted line shows the full flight; teal marks where it can be caught.',
+      }),
+      grid,
+      summary,
+      this.sendButton(false)
+    );
+    if (this.choice) select(this.choice);
+  }
+
+  private sendButton(deliver: boolean): HTMLButtonElement {
+    return button(
+      deliver ? 'Deliver parcel' : 'Send parcel',
+      'primary',
+      (e) => {
+        (e.currentTarget as HTMLButtonElement).disabled = true;
+        void this.send(deliver);
+      },
+      { class: 'btn-big btn-wide', icon: 'send' }
+    );
+  }
+
+  private async send(deliver: boolean): Promise<void> {
+    const receipt = this.receipt;
+    if (!receipt) return;
+    this.phase = 'sending';
+    const pending = local.pendingSend();
+    const key =
+      pending && pending.receiptId === receipt.id ? pending.key : newKey();
+    const body = {
+      receiptId: receipt.id,
+      ...(deliver ? { deliver: true } : { choiceId: this.choice ?? '' }),
+      idempotencyKey: key,
+    };
+    local.setPendingSend({
+      receiptId: receipt.id,
+      choiceId: deliver ? null : this.choice,
+      deliver,
+      key,
+      at: Date.now(),
+    });
+    await this.commit(body);
+  }
+
+  /** RR-VERIFY-005: the same key is resubmitted until a definite answer. */
+  private async commit(body: {
+    receiptId: string;
+    choiceId?: string;
+    deliver?: boolean;
+    idempotencyKey: string;
+  }): Promise<void> {
+    try {
+      const r = await withRetry(() => api.send(body));
+      local.setPendingSend(null);
+      this.room?.clearArcs();
+      this.closeSheet();
+      sfx.send();
+      await new Promise<void>(
+        (res) => this.room?.playSend(r.delivered, res) ?? res()
+      );
+      this.showSent(r);
+    } catch (e) {
+      if (
+        e instanceof ApiError &&
+        (e.code === 'NETWORK' || e.code === 'BUSY_RETRY')
+      ) {
+        this.showChecking();
+        return;
+      }
+      local.setPendingSend(null);
+      this.handleError(e);
+    }
+  }
+
+  /** Network uncertainty: never offer a new Send until reconciled. */
+  showChecking(): void {
+    this.phase = 'checking';
+    const pending = local.pendingSend();
+    this.openSheet(
+      h('p', { class: 'eyebrow', text: 'Network trouble' }),
+      h('h2', { class: 'dots', text: 'Checking whether your parcel was sent' }),
+      h('p', {
+        text: 'Your send is saved on this device. Checking again uses the same request, so it can never stamp twice.',
+      }),
+      button(
+        'Retry status check',
+        'primary',
+        () => {
+          if (!pending) return;
+          void this.commit({
+            receiptId: pending.receiptId,
+            ...(pending.deliver
+              ? { deliver: true }
+              : { choiceId: pending.choiceId ?? '' }),
+            idempotencyKey: pending.key,
+          });
+        },
+        { class: 'btn-big btn-wide', icon: 'refresh' }
+      )
+    );
+  }
+
+  private showSent(r: SendResponse): void {
+    this.phase = 'sent';
+    if (this.reservation)
+      this.reservation = { ...this.reservation, status: 'SENT' };
+    this.meta.hidden = true;
+    this.titleS.textContent = r.delivered
+      ? `Delivered as safe hand #${r.hopNumber}`
+      : `Sent · you are safe hand #${r.hopNumber}`;
+    const s = this.session;
+    const style = s?.kind === 'official' ? s.stampStyle : 'swallow';
+    const rs = r.journey.receiver;
+    const copy = rs
+      ? receiverCopy(rs.status, r.journey.historicalHopCount, r.hopNumber)
+      : null;
+    local.setLastJourney({
+      chainId: r.chainId,
+      status: rs?.status ?? 'PENDING',
+      hops: r.journey.historicalHopCount,
+    });
+    window.setTimeout(() => sfx.stamp(), 250);
+    if (r.delivered) sfx.deliver();
+    const share = `Relay Rescue — ${new Date(r.committedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}: safe hand #${r.hopNumber}, care ${r.careScore}. ${r.delivered ? 'Delivered!' : (copy?.title ?? 'Next receiver pending')}.`;
+    this.openSheet(
+      stampImg(style, 'stamp-pop'),
+      h('p', {
+        class: 'eyebrow',
+        text: r.delivered ? 'Delivered' : 'Verified stamp',
+      }),
+      h('h2', {
+        text: r.delivered
+          ? `Delivered! You were safe hand #${r.hopNumber}`
+          : `You are safe hand #${r.hopNumber}`,
+      }),
+      h(
+        'div',
+        { class: 'status' },
+        h(
+          'div',
+          { class: `status-icon ${copy?.tone === 'ok' ? '' : 'wait'}` },
+          icon(copy?.icon ?? 'clock')
+        ),
+        h(
+          'div',
+          {},
+          h('h2', { text: copy?.title ?? r.receiverMessage }),
+          h('p', {
+            text: r.delivered
+              ? 'The parcel reached its destination. No more receivers needed.'
+              : 'Come back later to see who catches it next.',
+          })
+        )
+      ),
+      button(
+        'View its journey',
+        'primary',
+        () => this.hooks.onJourney(r.chainId),
+        { class: 'btn-big btn-wide', icon: 'route' }
+      ),
+      h(
+        'div',
+        { class: 'row' },
+        this.setup && s?.kind === 'official'
+          ? button(
+              'Try the catch again',
+              'secondary',
+              () =>
+                this.setup &&
+                this.hooks.onReplay(this.setup, s.manifest, this.stampsOf(s)),
+              { icon: 'practice' }
+            )
+          : null,
+        button('Share', 'secondary', () => this.hooks.onShare(share), {
+          icon: 'share',
+        })
+      )
+    );
+  }
+
+  // ------------------------------------------------------------- ending
+
+  showEnded(
+    reason: 'LEASE' | 'ATTEMPTS' | 'WITHDRAWN' | 'DAY',
+    message?: string
+  ): void {
+    this.phase = 'ended';
+    if (this.room) this.room.tick = null;
+    const title =
+      reason === 'WITHDRAWN'
+        ? 'This journey is unavailable'
+        : reason === 'ATTEMPTS'
+          ? 'All three tries are used'
+          : reason === 'DAY'
+            ? "Today's route has closed"
+            : 'Your reservation ended';
+    this.openSheet(
+      h(
+        'div',
+        { class: 'verdict' },
+        h(
+          'div',
+          { class: 'verdict-icon fail' },
+          icon(reason === 'WITHDRAWN' ? 'lock' : 'clock')
+        ),
+        h(
+          'div',
+          {},
+          h('h2', { text: title }),
+          h('p', {
+            text:
+              message ??
+              'This catch is practice now. The parcel may already belong to someone else.',
+          })
+        )
+      ),
+      reason === 'WITHDRAWN'
+        ? h(
+            'div',
+            { class: 'row' },
+            button('Try a training parcel', 'primary', () =>
+              this.hooks.onTraining()
+            ),
+            button('Home', 'secondary', () => this.exit())
+          )
+        : this.practiceRow()
+    );
+    this.hooks.onExpired();
+  }
+
+  private showAbandon(): void {
+    const r = this.reservation;
+    const a = r?.activeAttempt ?? this.attempt;
+    if (!r || !a) return;
+    this.phase = 'result';
+    this.openSheet(
+      h('h2', { text: 'A try was left in flight' }),
+      h('p', {
+        text: 'Its inputs were not kept on this device, so it cannot be finished. Abandoning it counts as one used try; the parcel stays yours.',
+      }),
+      button(
+        'Abandon that try',
+        'primary',
+        async (e) => {
+          (e.currentTarget as HTMLButtonElement).disabled = true;
+          try {
+            const res = await api.abandon(a.id, newKey());
+            this.reservation = res.reservation;
+            this.attempt = null;
+            this.renderHeader();
+            this.closeSheet();
+            if (res.reservation.status === 'ACTIVE') this.toPreflight(true);
+            else this.showEnded('ATTEMPTS');
+          } catch (err) {
+            this.handleError(err);
+          }
+        },
+        { class: 'btn-big btn-wide' }
+      )
+    );
+  }
+
+  private handleError(e: unknown): void {
+    const code = e instanceof ApiError ? e.code : 'NETWORK';
+    const copy = errorCopy(code);
+    sfx.error();
+    if (code === 'LEASE_EXPIRED') return this.showEnded('LEASE', copy.detail);
+    if (code === 'ATTEMPTS_EXHAUSTED')
+      return this.showEnded('ATTEMPTS', copy.detail);
+    if (code === 'CONTENT_UNAVAILABLE' || code === 'VERSION_RETIRED')
+      return this.showEnded('WITHDRAWN', copy.detail);
+    if (
+      code === 'DAY_CLOSED' ||
+      code === 'POST_REMOVED' ||
+      code === 'GAMEPLAY_PAUSED' ||
+      code === 'RESERVATIONS_CLOSED'
+    ) {
+      return this.showEnded('DAY', copy.detail);
+    }
+    this.phase = this.phase === 'starting' ? 'preflight' : this.phase;
+    this.openSheet(
+      h('h2', { text: copy.title }),
+      h('p', { text: copy.detail }),
+      button(
+        'OK',
+        'primary',
+        () => {
+          this.closeSheet();
+          if (this.phase !== 'preflight') this.toPreflight(true);
+        },
+        { class: 'btn-wide' }
+      )
+    );
+  }
+
+  // -------------------------------------------------------------- coach
+
+  private coach(step: number): void {
+    const s = this.session;
+    if (s?.kind !== 'training' || !s.tutorial) return;
+    this.coachStep = step;
+    const ghost = this.ghostOf(s.parcel);
+    const steps: Record<number, [string, string]> = {
+      1: [
+        'Place the net',
+        'Drag the gold handle (or use the arrow keys) so the net sits where the glowing ghost net is.',
+      ],
+      2: [
+        'Choose soft or firm',
+        `A soft net needs room to stop a parcel; a firm net jolts it. The ghost uses ${tensionWord(ghost.tension).toLowerCase()} (${ghost.tension}).`,
+      ],
+      3: [
+        'Press Ready',
+        'The parcel flies from the launcher. You can keep steering while it flies.',
+      ],
+    };
+    const text = steps[step];
+    if (!text) {
+      this.coachBox.hidden = true;
+      this.hint.hidden = false;
+      return;
+    }
+    replace(
+      this.coachBox,
+      h('span', { class: 'step', text: `Step ${step} of 3` }),
+      h('b', { text: text[0] }),
+      h('p', { text: text[1] }),
+      h(
+        'div',
+        { class: 'row' },
+        h('button', {
+          class: 'link-btn',
+          text: 'Skip tutorial',
+          onClick: () => {
+            local.setTutorialDone();
+            this.coachStep = 0;
+            this.coachBox.hidden = true;
+            this.hint.hidden = false;
+            this.room?.setGhost(null);
+          },
+        }),
+        step < 3
+          ? button('Next', 'secondary', () => this.coach(step + 1))
+          : null
+      )
+    );
+    this.coachBox.hidden = false;
+    this.hint.hidden = true;
+  }
+
+  private exit(): void {
+    if (this.phase === 'flying' || this.phase === 'sending') return;
+    if (this.room) this.room.tick = null;
+    this.closeSheet();
+    this.coachBox.hidden = true;
+    this.hooks.onExit();
+  }
+}
