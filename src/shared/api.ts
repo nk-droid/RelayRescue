@@ -111,7 +111,8 @@ export type ReceiptView = {
   validatedAt: string;
 };
 
-export type ReservationStatus = 'ACTIVE' | 'CAUGHT' | 'SENT' | 'FAILED' | 'EXPIRED';
+export type ReservationStatus =
+  'ACTIVE' | 'CAUGHT' | 'SENT' | 'FAILED' | 'EXPIRED';
 
 export type ReservationView = {
   id: string;
@@ -146,7 +147,8 @@ export type HopView = {
   status: 'ACTIVE' | 'WITHDRAWN';
 };
 
-export type PlayerDayStatus = 'NOT_STARTED' | 'RESERVED' | 'COMPLETED' | 'ENDED';
+export type PlayerDayStatus =
+  'NOT_STARTED' | 'RESERVED' | 'COMPLETED' | 'ENDED';
 
 export type PersonalDay = {
   status: PlayerDayStatus;

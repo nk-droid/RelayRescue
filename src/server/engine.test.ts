@@ -13,6 +13,7 @@ import {
   simulate,
   simulateStill,
 } from '../shared/core/engine.ts';
+import { FlightRun } from '../shared/core/flight.ts';
 import { q, roundHalfAway } from '../shared/core/quantize.ts';
 import { hashOf, parseFrames } from '../shared/core/serialization.ts';
 import type { CatchSetup, Contact, InputFrame } from '../shared/core/types.ts';
@@ -255,5 +256,28 @@ describe('input log schema (AT-05)', () => {
   it('hashes canonically regardless of key order', () => {
     assert.equal(hashOf({ a: 1, b: [2, 3] }), hashOf({ b: [2, 3], a: 1 }));
     assert.notEqual(hashOf({ a: 1 }), hashOf({ a: 2 }));
+  });
+});
+
+describe('real-time flight driver', () => {
+  it('records a log the server replays to the identical outcome', () => {
+    const s = setup();
+    // An uneven frame rate and a player sweeping the net while it flies.
+    const run = new FlightRun(s, { x: 0.3, y: 0.3, tension: 4 });
+    let t = 0;
+    const steps = [16, 7, 33, 16, 50, 3, 16, 120];
+    for (let i = 0; !run.done && i < 2000; i += 1) {
+      const ms = steps[i % steps.length] ?? 16;
+      t += ms;
+      run.advance(ms, () => ({
+        x: 0.3 + Math.min(0.4, t / 4000),
+        y: 0.3 + Math.sin(t / 500) * 0.05,
+        tension: Math.floor(t / 300) % 12,
+      }));
+    }
+    assert.ok(run.done);
+    assert.ok(run.frames.length <= 121);
+    assert.deepEqual(parseFrames(run.frames, geometry), run.frames);
+    assert.deepEqual(simulate(s, run.frames), run.outcome);
   });
 });
