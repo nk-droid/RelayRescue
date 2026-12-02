@@ -128,7 +128,9 @@ const releaseWrites = async (
 export const expireLease = async (
   deps: Deps,
   handoffId: string,
-  closesAt: number
+  closesAt: number,
+  /** Release now even if the lease has time left (deletion, withdrawal). */
+  force = false
 ): Promise<void> => {
   const h0 = await getHandoff(deps, handoffId);
   if (!h0?.lease) {
@@ -154,7 +156,7 @@ export const expireLease = async (
       const stillLeased =
         h?.state === 'LEASED' &&
         h.lease?.id === h0.lease?.id &&
-        (h.lease?.expiresAt ?? 0) <= now;
+        (force || (h.lease?.expiresAt ?? 0) <= now);
       if (!h || !stillLeased) {
         return { value: undefined, writes: async () => undefined };
       }
@@ -227,7 +229,7 @@ export const refreshReservation = async (
       const ended: ReservationRecord = {
         ...after,
         status: 'EXPIRED',
-        endedReason: 'LEASE',
+        endedReason: now >= Date.parse(manifest.closesAt) ? 'DAY' : 'LEASE',
       };
       delete ended.activeAttemptId;
       await deps.redis.set(K.reservation(res.id), JSON.stringify(ended));

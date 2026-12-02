@@ -1,5 +1,5 @@
 import type { DeleteScope, ReportReason } from '../../shared/api.ts';
-import { dayKeyOf } from '../../shared/dates.ts';
+import { dayEnd, dayKeyOf } from '../../shared/dates.ts';
 import type { Deps } from '../deps.ts';
 import {
   getChain,
@@ -17,6 +17,7 @@ import type {
   PlayerDayRecord,
   ReservationRecord,
 } from './records.ts';
+import { expireLease } from './relay.ts';
 import { putJson, transact } from './store.ts';
 
 /**
@@ -229,7 +230,7 @@ export const deleteUserData = async (
         // A live lease returns its packet to the queue at once.
         const h = await getHandoff(deps, res.handoffId);
         if (h?.lease?.reservationId === res.id) {
-          await deps.redis.zAdd(K.leases(h.dayKey), { member: h.id, score: 0 });
+          await expireLease(deps, h.id, dayEnd(h.dayKey), true);
         }
       }
       if (res) {

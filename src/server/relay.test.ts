@@ -450,3 +450,18 @@ describe('relay rules', () => {
     assert.equal(res.source, 'SYSTEM_SEED');
   });
 });
+
+describe('deletion of a live reservation', () => {
+  it('returns its packet to the queue at once', async () => {
+    const { w, day } = await setup();
+    const { deleteUserData } = await import('./core/privacy.ts');
+    await playAndSend(w, day, actor('ann'));
+    const bob = actor('bob');
+    const res = await reserve(w.deps, bob, day, key());
+    await deleteUserData(w.deps, bob.id, 'all');
+    const h = await getHandoff(w.deps, res.handoffId);
+    assert.equal(h?.state, 'AVAILABLE');
+    const cat = await reserve(w.deps, actor('cat'), day, key());
+    assert.equal(cat.handoffId, res.handoffId);
+  });
+});
