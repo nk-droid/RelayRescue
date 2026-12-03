@@ -100,6 +100,7 @@ export class Room extends Phaser.Scene {
   private gfxGhost: Phaser.GameObjects.Graphics | null = null;
   private gfxTrail: Phaser.GameObjects.Graphics | null = null;
   private gfxArcs: Phaser.GameObjects.Graphics | null = null;
+  private gfxRing: Phaser.GameObjects.Graphics | null = null;
   private gfxPipe: Phaser.GameObjects.Graphics | null = null;
   private gfxCrack: Phaser.GameObjects.Graphics | null = null;
   private sparks: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
@@ -150,6 +151,7 @@ export class Room extends Phaser.Scene {
     this.gfxPipe = this.add.graphics().setDepth(D.pipe);
     this.launcher = this.add.image(0, 0, 'mailbox').setDepth(D.launcher);
     this.gfxArcs = this.add.graphics().setDepth(D.arcs);
+    this.gfxRing = this.add.graphics().setDepth(D.handle + 1);
     this.gfxGhost = this.add.graphics().setDepth(D.ghost);
     this.gfxCatcher = this.add.graphics().setDepth(D.catcher);
     this.gfxGuide = this.add.graphics().setDepth(D.guide);
@@ -672,7 +674,8 @@ export class Room extends Phaser.Scene {
     // A hammock bowl: thin at the anchors, full in the middle.
     const bottom = px.map((p, i) => ({
       x: p.x,
-      y: p.y + thick * (0.45 + Math.sin((i / (px.length - 1)) * Math.PI) * 1.05),
+      y:
+        p.y + thick * (0.45 + Math.sin((i / (px.length - 1)) * Math.PI) * 1.05),
     }));
     const bandColor = Phaser.Display.Color.Interpolate.ColorWithColor(
       Phaser.Display.Color.ValueToColor(0x3cb8a8),
@@ -877,7 +880,7 @@ export class Room extends Phaser.Scene {
         x: L.x(p.x),
         y: L.y(p.y),
       }));
-      g.lineStyle(2 * r, 0xffffff, 0.28);
+      g.lineStyle(2 * r, 0xffffff, 0.18);
       g.strokePoints(vecs(pts), false);
     }
     if (!chosen) return;
@@ -896,23 +899,48 @@ export class Room extends Phaser.Scene {
     const target = win[Math.floor(win.length / 2)] ?? path[path.length - 1];
     if (!target) return;
     const end = path.indexOf(target);
-    // Dashed white arc from the mailbox mouth to the landing ring.
+    // Thick rounded white dashes from the mailbox mouth to the ring.
     const pts = path
       .slice(0, end + 1)
       .map((p) => ({ x: L.x(p.x), y: L.y(p.y) }));
-    let along = 0;
+    const dash = 16 * r;
+    const gap = 11 * r;
+    let carry = 0;
+    let on = true;
+    const segs: [number, number, number, number][] = [];
     for (let i = 1; i < pts.length; i += 1) {
       const a = pts[i - 1];
       const b = pts[i];
       if (!a || !b) continue;
-      const seg = Math.hypot(b.x - a.x, b.y - a.y);
-      if (Math.floor(along / (14 * r)) % 2 === 0) {
-        g.lineStyle(7 * r, 0x000000, 0.12);
-        g.lineBetween(a.x, a.y + 2 * r, b.x, b.y + 2 * r);
-        g.lineStyle(5 * r, 0xffffff, 0.95);
-        g.lineBetween(a.x, a.y, b.x, b.y);
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      let t = 0;
+      while (t < len) {
+        const step = Math.min(len - t, (on ? dash : gap) - carry);
+        if (on) {
+          const x0 = a.x + ((b.x - a.x) * t) / len;
+          const y0 = a.y + ((b.y - a.y) * t) / len;
+          const x1 = a.x + ((b.x - a.x) * (t + step)) / len;
+          const y1 = a.y + ((b.y - a.y) * (t + step)) / len;
+          segs.push([x0, y0, x1, y1]);
+        }
+        t += step;
+        carry += step;
+        if (carry >= (on ? dash : gap) - 0.01) {
+          carry = 0;
+          on = !on;
+        }
       }
-      along += seg;
+    }
+    for (const [x0, y0, x1, y1] of segs) {
+      g.lineStyle(8 * r, 0x000000, 0.12);
+      g.lineBetween(x0, y0 + 2 * r, x1, y1 + 2 * r);
+    }
+    for (const [x0, y0, x1, y1] of segs) {
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(x0, y0, 3 * r);
+      g.fillCircle(x1, y1, 3 * r);
+      g.lineStyle(6 * r, 0xffffff, 1);
+      g.lineBetween(x0, y0, x1, y1);
     }
     // Arrow head at the ring.
     const tip = pts[pts.length - 1];
@@ -929,34 +957,37 @@ export class Room extends Phaser.Scene {
         tip.y - Math.sin(ang + 0.45) * 14 * r
       );
     }
-    // Glowing green dashed landing ring with a little flag.
+    // Glowing green dashed landing ring with a little flag, above the cradle.
+    const rg = this.gfxRing;
+    if (!rg) return;
+    rg.clear();
     const cx = L.x(target.x);
     const cy = L.y(target.y) + L.len(0.03);
     const rx = L.len(reach * 0.9);
     const ry = rx * 0.32;
     for (let i = 5; i >= 1; i -= 1) {
-      g.lineStyle(i * 3 * r, 0x7dff8a, 0.06);
-      g.strokeEllipse(cx, cy, rx * 2, ry * 2);
+      rg.lineStyle(i * 3 * r, 0x7dff8a, 0.06);
+      rg.strokeEllipse(cx, cy, rx * 2, ry * 2);
     }
-    g.fillStyle(0x7dff8a, 0.14);
-    g.fillEllipse(cx, cy, rx * 2, ry * 2);
+    rg.fillStyle(0x7dff8a, 0.14);
+    rg.fillEllipse(cx, cy, rx * 2, ry * 2);
     for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
-      g.lineStyle(3.5 * r, 0x6ff27c, 1);
-      g.beginPath();
-      g.arc(cx, cy, 1, a, a + Math.PI / 20);
-      g.strokePath();
+      rg.lineStyle(3.5 * r, 0x6ff27c, 1);
+      rg.beginPath();
+      rg.arc(cx, cy, 1, a, a + Math.PI / 20);
+      rg.strokePath();
       const p0 = { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry };
       const p1 = {
         x: cx + Math.cos(a + Math.PI / 18) * rx,
         y: cy + Math.sin(a + Math.PI / 18) * ry,
       };
-      g.lineBetween(p0.x, p0.y, p1.x, p1.y);
+      rg.lineBetween(p0.x, p0.y, p1.x, p1.y);
     }
     const fx = cx + rx * 0.35;
-    g.lineStyle(3 * r, 0xffffff, 1);
-    g.lineBetween(fx, cy, fx, cy - L.len(0.09));
-    g.fillStyle(0xffffff, 1);
-    g.fillTriangle(
+    rg.lineStyle(3 * r, 0xffffff, 1);
+    rg.lineBetween(fx, cy, fx, cy - L.len(0.09));
+    rg.fillStyle(0xffffff, 1);
+    rg.fillTriangle(
       fx,
       cy - L.len(0.09),
       fx + L.len(0.05),
@@ -969,6 +1000,7 @@ export class Room extends Phaser.Scene {
 
   clearArcs(): void {
     this.gfxArcs?.clear();
+    this.gfxRing?.clear();
     if (this.look) this.placeLauncher(this.look.incoming);
   }
 

@@ -28,8 +28,18 @@ import { sfx, unlockAudio } from '../audio.ts';
 import type { BoardHost } from '../board/host.ts';
 import { local } from '../state/local.ts';
 import { reducedMotion } from '../state/settings.ts';
-import { arcGlyph, arcPreview, scoreRing, stampImg } from './art.ts';
-import { button, h, icon, iconButton, plural, replace } from './dom.ts';
+import { scoreRing, stampImg } from './art.ts';
+import { stampRow } from './portraits.ts';
+import {
+  button,
+  h,
+  icon,
+  iconButton,
+  pill,
+  plural,
+  replace,
+  tab,
+} from './dom.ts';
 import { errorCopy } from './errors.ts';
 import { receiverCopy, tensionWord, verdictFor } from './text.ts';
 
@@ -131,6 +141,14 @@ export class Play {
     role: 'dialog',
   });
   private readonly info = h('div', { class: 'side-info' });
+  private readonly tabBox = h('div', { class: 'tabbox' });
+  private readonly pillsBox = h('div', {
+    class: 'stage-pills',
+    live: 'polite',
+  });
+  private readonly topCard = h('div', { class: 'topcard', hidden: true });
+  private readonly controlsBox = h('div', { class: 'controls' });
+  private readonly handoffBox = h('div', { class: 'handoff', hidden: true });
   private readonly slider = h('input', {
     attrs: {
       type: 'range',
@@ -168,16 +186,21 @@ export class Play {
     this.soundBtn = iconButton('soundOn', 'Sound', () => hooks.onSound());
     this.readyBtn = button('Ready', 'primary', () => void this.ready(), {
       class: 'btn-big',
+      icon: 'target',
       attrs: { 'aria-keyshortcuts': 'Space' },
     });
-    const minus = iconButton('left', 'Softer ([ key)', () =>
-      this.nudgeTension(-1)
-    );
-    replace(minus, h('span', { text: '−', attrs: { 'aria-hidden': 'true' } }));
-    const plus = iconButton('right', 'Firmer (] key)', () =>
-      this.nudgeTension(1)
-    );
-    replace(plus, h('span', { text: '+', attrs: { 'aria-hidden': 'true' } }));
+    const soft = h('button', {
+      class: 'end',
+      text: 'Soft',
+      label: 'Softer ([ key)',
+      onClick: () => this.nudgeTension(-1),
+    });
+    const firm = h('button', {
+      class: 'end',
+      text: 'Firm',
+      label: 'Firmer (] key)',
+      onClick: () => this.nudgeTension(1),
+    });
     this.slider.addEventListener('input', () => {
       this.setTension(Number(this.slider.value));
     });
@@ -199,42 +222,31 @@ export class Play {
       }
       pad.append(b);
     }
-    const controls = h(
-      'div',
-      { class: 'controls' },
+    this.tensionOut.className = 'sr-only';
+    this.controlsBox.append(
       h(
         'div',
-        { class: 'tension' },
-        h(
-          'div',
-          { class: 'tension-label' },
-          h('span', { text: 'Net tension' }),
-          this.tensionOut
-        ),
-        minus,
-        h(
-          'div',
-          { class: 'slider' },
-          this.slider,
-          h(
-            'div',
-            { class: 'ends', attrs: { 'aria-hidden': 'true' } },
-            h('span', { text: 'Soft' }),
-            h('span', { text: 'Firm' })
-          )
-        ),
-        plus
+        { class: 'tension', role: 'group', label: 'Net tension, soft to firm' },
+        soft,
+        h('div', { class: 'slider' }, this.slider, this.tensionOut),
+        firm
       ),
-      h('div', { class: 'action-row' }, pad, this.readyBtn),
-      this.info
+      h('div', { class: 'action-row' }, pad, this.readyBtn)
     );
-    this.stage.append(this.hint, this.coachBox, this.windChip);
+    this.stage.append(
+      h('div', { class: 'stage-top' }, this.tabBox, this.pillsBox),
+      this.topCard,
+      this.coachBox,
+      this.windChip,
+      h('div', { class: 'dock' }, this.controlsBox, this.handoffBox, this.sheet)
+    );
     this.root.append(
       h(
         'header',
         { class: 'play-top' },
         iconButton('back', 'Back', () => this.exit()),
         h('div', { class: 'play-title' }, this.titleB, this.titleS),
+        this.timer,
         this.soundBtn,
         this.meta
       ),
@@ -242,14 +254,14 @@ export class Play {
         'div',
         { class: 'play-body' },
         this.stage,
-        h('div', { class: 'side' }, controls, this.sheet)
+        h('div', { class: 'side' }, h('div', { class: 'card' }, this.info))
       )
     );
     this.meta.append(
       h('span', { class: 'meta-tries' }, this.pips, this.tries),
-      this.origin,
-      this.timer
+      this.origin
     );
+    this.timer.classList.add('pill');
     this.root.hidden = true;
     this.bindPointer();
     document.addEventListener('keydown', (e) => this.onKey(e));
@@ -258,6 +270,44 @@ export class Play {
     );
     document.addEventListener('visibilitychange', () => this.onVisibility());
     window.setInterval(() => this.tickTimer(), 250);
+  }
+
+  /** The numbered felt tab for one of the four SRS states. */
+  private setTab(n: 1 | 2 | 3 | 4): void {
+    replace(this.tabBox, tab(n));
+  }
+
+  private setPills(...nodes: (Node | null | false)[]): void {
+    replace(this.pillsBox, ...nodes);
+  }
+
+  /** Origin and prompt pills while the parcel is incoming. */
+  private incomingPills(): void {
+    const s = this.session;
+    const r = this.reservation;
+    const origin =
+      s?.kind === 'official'
+        ? r?.source === 'SYSTEM_SEED'
+          ? 'First parcel on this route'
+          : 'A stranger sent this'
+        : s?.kind === 'training'
+          ? 'Training parcel'
+          : 'Practice parcel';
+    this.setTab(1);
+    this.setPills(
+      pill(origin, 'cream', 'person'),
+      pill('Catch safely', 'yellow', 'target', this.hint)
+    );
+  }
+
+  /** Which overlay owns the bottom of the playfield. */
+  private dockShow(which: 'controls' | 'handoff' | 'sheet' | 'none'): void {
+    this.controlsBox.hidden = which !== 'controls';
+    this.handoffBox.hidden = which !== 'handoff';
+    if (which !== 'sheet') {
+      this.sheet.hidden = true;
+      replace(this.sheet);
+    }
   }
 
   setSound(on: boolean): void {
@@ -323,6 +373,9 @@ export class Play {
       windAx: setup.windAx,
       stamps: stamps as StampStyle[],
     });
+    this.dockShow('controls');
+    this.topCard.hidden = true;
+    room.setInsetBottom(this.controlsBox.getBoundingClientRect().height + 18);
     room.relayout();
     this.windChip.hidden = setup.windAx === 0;
     replace(
@@ -395,7 +448,7 @@ export class Play {
     if (s.kind === 'official') {
       const r = this.reservation ?? s.reservation;
       this.titleB.textContent = "Today's parcel";
-      this.titleS.textContent = `Catch it to become safe hand #${r.hopNumber}`;
+      this.titleS.textContent = `Become safe hand #${r.hopNumber}`;
       this.origin.textContent =
         r.source === 'SYSTEM_SEED'
           ? 'First parcel on this route'
@@ -523,6 +576,7 @@ export class Play {
     const changed = v !== this.controls.tension;
     this.controls = { ...this.controls, tension: v };
     this.slider.value = String(v);
+    this.slider.style.setProperty('--fill', `${(v / TENSION_MAX) * 100}%`);
     this.slider.setAttribute('aria-valuetext', `${tensionWord(v)}, ${v} of 20`);
     this.tensionOut.textContent = `${tensionWord(v)} · ${v}`;
     if (changed) sfx.tension(v);
@@ -689,12 +743,15 @@ export class Play {
       ...this.clampToBounds(this.controls.x, this.controls.y),
     };
     this.drawPreflight();
+    this.dockShow('controls');
+    this.topCard.hidden = true;
+    this.incomingPills();
     this.readyBtn.disabled = false;
-    replace(this.readyBtn, h('span', { text: 'Ready' }));
+    replace(this.readyBtn, icon('target'), h('span', { text: 'Ready' }));
     this.hint.textContent =
       this.session?.kind === 'official'
-        ? `${plural(this.reservation?.attemptsLeft ?? 3, 'try', 'tries')} on this parcel. Place the net, then Ready.`
-        : 'Place the net under its path, then press Ready.';
+        ? `${plural(this.reservation?.attemptsLeft ?? 3, 'try', 'tries')} · place the net, then Ready`
+        : 'Place the net, then Ready';
   }
 
   // -------------------------------------------------------------- flight
@@ -704,7 +761,7 @@ export class Play {
     unlockAudio();
     sfx.ready();
     this.coachBox.hidden = true;
-    this.hint.hidden = false;
+    this.pillsBox.hidden = false;
     const s = this.session;
     if (s?.kind === 'official' && this.reservation) {
       this.phase = 'starting';
@@ -753,8 +810,8 @@ export class Play {
     this.run = new FlightRun(this.setup, this.controls);
     this.phase = 'flying';
     this.readyBtn.disabled = true;
-    replace(this.readyBtn, h('span', { text: 'In flight…' }));
-    this.hint.textContent = 'Keep steering if you need to!';
+    replace(this.readyBtn, icon('target'), h('span', { text: 'In flight…' }));
+    this.hint.textContent = 'Keep steering if you need to';
     room.setFaintTrail([]);
     room.beginTrail();
     room.playLaunch();
@@ -859,6 +916,7 @@ export class Play {
   // ------------------------------------------------------------ results
 
   private openSheet(...children: (Node | null | false)[]): void {
+    this.dockShow('sheet');
     replace(this.sheet, h('div', { class: 'sheet-inner' }, ...children));
     this.sheet.hidden = false;
     window.setTimeout(
@@ -933,8 +991,20 @@ export class Play {
     );
   }
 
+  /** State 2: "Parcel safe", or the one failure cause, as a pill. */
+  private resultPills(result: CatchResult, missSide: MissSide | null): void {
+    this.setTab(2);
+    if (result === 'SAFE') {
+      this.setPills(pill('Parcel safe', 'green', 'check'));
+      return;
+    }
+    const v = verdictFor(result, missSide, this.localOutcome?.contact != null);
+    this.setPills(pill(v.title, 'red', v.icon));
+  }
+
   private showPractice(o: CatchOutcome): void {
     this.phase = 'result';
+    this.resultPills(o.result, o.missSide);
     const s = this.session;
     if (s?.kind === 'training' && s.tutorial)
       track('tutorial_completed', 'completed');
@@ -1004,25 +1074,27 @@ export class Play {
 
   private showOfficial(receipt: ReceiptView): void {
     const r = this.reservation;
+    this.resultPills(receipt.result, receipt.missSide);
     if (receipt.result === 'SAFE' && receipt.careScore !== null) {
       this.phase = 'result';
       this.openSheet(
-        h('p', {
-          class: 'eyebrow',
-          text: `Try ${receipt.attemptNumber} of 3 · verified`,
-        }),
         h(
           'div',
           { class: 'score' },
           scoreRing(receipt.careScore),
-          this.breakdown()
-        ),
-        h('h2', { text: 'Catch saved. Choose its next launch.' }),
-        h(
-          'div',
-          { class: 'note' },
-          icon('help'),
-          'It becomes a community stamp only when you send it.'
+          h(
+            'div',
+            {},
+            h('p', {
+              class: 'eyebrow',
+              text: `Try ${receipt.attemptNumber} of 3 · verified`,
+            }),
+            h('h2', { text: 'Catch saved. Choose its next launch.' }),
+            h('p', {
+              class: 'small',
+              text: 'It becomes a community stamp only when you send it.',
+            })
+          )
         ),
         button('Choose its next launch', 'primary', () => this.showOutgoing(), {
           class: 'btn-big btn-wide',
@@ -1097,6 +1169,10 @@ export class Play {
 
   // ----------------------------------------------------------- handoff
 
+  /**
+   * State 3 (RR-GAME-008): angle and power steppers over the 3×3 certified
+   * catalog, the chosen arc drawn in the room, and a big green Send.
+   */
   private showOutgoing(): void {
     const s = this.session;
     const r = this.reservation;
@@ -1106,12 +1182,16 @@ export class Play {
     const m = s.manifest;
     const room = this.room;
     room?.setGuide(false);
+    room?.parcelToMouth();
+    this.setTab(3);
     if (delivering) {
+      this.setPills(
+        pill('Twelfth safe hand', 'green', 'check', 'No next receiver needed')
+      );
       this.openSheet(
-        h('p', { class: 'eyebrow', text: 'Twelfth safe hand' }),
         h('h2', { text: 'Deliver the parcel' }),
         h('p', {
-          text: 'This parcel has crossed eleven stations. Your send delivers it to its destination; no next receiver is needed.',
+          text: 'This parcel has crossed eleven stations. Your send delivers it to its destination.',
         }),
         this.sendButton(true)
       );
@@ -1123,106 +1203,124 @@ export class Play {
         (broad.find((l) => l.angleIndex === 1) ?? broad[0] ?? m.launches[0])
           ?.id ?? null;
     }
-    const grid = h('div', {
-      class: 'launch-grid',
-      role: 'radiogroup',
-      label: 'Outgoing launch: angle by power',
-    });
-    grid.append(
-      h('span'),
-      ...POWER_NAMES.map((p) => h('span', { class: 'axis', text: p }))
-    );
-    const cells: HTMLButtonElement[] = [];
-    for (const a of [2, 1, 0]) {
-      grid.append(h('span', { class: 'axis', text: ANGLE_NAMES[a] ?? '' }));
-      for (const p of [0, 1, 2]) {
-        const id = launchId(a, p);
-        const l = m.launches.find((x) => x.id === id);
-        if (!l) continue;
-        const cell = h(
+    const current = (): { a: number; p: number } => {
+      const l = m.launches.find((x) => x.id === this.choice);
+      return { a: l?.angleIndex ?? 1, p: l?.powerIndex ?? 1 };
+    };
+    const windowChip = h('span', { class: 'chip dark' });
+    const steppers: { set: () => void }[] = [];
+    const stepper = (
+      label: string,
+      names: readonly string[],
+      get: () => number,
+      put: (v: number) => void
+    ): HTMLElement => {
+      const knob = h('span');
+      const fill = h('i');
+      const value = h('b');
+      const box = h(
+        'div',
+        {
+          class: 'stepper',
+          role: 'slider',
+          label,
+          attrs: { tabindex: '0', 'aria-valuemin': '0', 'aria-valuemax': '2' },
+        },
+        h(
           'button',
           {
-            class: 'launch',
-            role: 'radio',
-            label: `${ANGLE_NAMES[a]} angle, ${POWER_NAMES[p]} power, ${l.windowLabel} catch window`,
-            onClick: () => select(id),
-            attrs: { 'aria-checked': String(id === this.choice) },
+            class: 'arrow',
+            label: `Less ${label.toLowerCase()}`,
+            onClick: () => put(Math.max(0, get() - 1)),
           },
-          arcGlyph(a, p),
-          h(
-            'span',
-            {},
-            h('i', {
-              class: `wl ${l.windowLabel}`,
-              attrs: { 'aria-hidden': 'true' },
-            }),
-            l.windowLabel
-          )
-        );
-        cells.push(cell);
-        grid.append(cell);
-      }
-    }
-    const summary = h('p', { class: 'safe-line' });
-    const preview = h('div', { class: 'arc-box', role: 'img' });
-    const select = (id: string): void => {
-      this.choice = id;
-      sfx.tap();
-      cells.forEach((c, i) => {
-        const a = 2 - Math.floor(i / 3);
-        const p = i % 3;
-        c.setAttribute('aria-checked', String(launchId(a, p) === id));
+          icon('left')
+        ),
+        h(
+          'div',
+          { class: 'mid' },
+          h('div', { class: 'lab' }, h('span', { text: label }), value),
+          h('div', { class: 'track' }, fill, knob)
+        ),
+        h(
+          'button',
+          {
+            class: 'arrow',
+            label: `More ${label.toLowerCase()}`,
+            onClick: () => put(Math.min(2, get() + 1)),
+          },
+          icon('right')
+        )
+      );
+      box.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        e.stopPropagation();
+        put(Math.max(0, Math.min(2, get() + (e.key === 'ArrowLeft' ? -1 : 1))));
       });
+      steppers.push({
+        set: () => {
+          const v = get();
+          const pct = `${4 + v * 46}%`;
+          knob.style.left = pct;
+          fill.style.width = pct;
+          value.textContent = names[v] ?? '';
+          box.setAttribute('aria-valuenow', String(v));
+          box.setAttribute('aria-valuetext', names[v] ?? '');
+        },
+      });
+      return box;
+    };
+    const select = (a: number, p: number): void => {
+      const id = launchId(a, p);
       const l = m.launches.find((x) => x.id === id);
+      if (!l) return;
+      if (id !== this.choice) sfx.tap();
+      this.choice = id;
+      steppers.forEach((x) => x.set());
       replace(
-        summary,
-        icon('check'),
-        l
-          ? `Certified safe for the next receiver · ${l.windowLabel} window`
-          : ''
+        windowChip,
+        h('i', {
+          class: `wl ${l.windowLabel}`,
+          attrs: { 'aria-hidden': 'true' },
+        }),
+        `${l.windowLabel} window`
+      );
+      this.setPills(
+        pill('Safe handoff', 'green', 'check'),
+        pill(
+          'Safe for the next receiver',
+          'cream',
+          'route',
+          `${l.windowLabel} catch window`
+        )
       );
       room?.showArcs(m.launches, id, (inc) => setupFrom(m, inc));
-      replace(
-        preview,
-        arcPreview(m.launches, id, (inc) => setupFrom(m, inc))
-      );
-      preview.setAttribute(
-        'aria-label',
-        l
-          ? `Preview: ${ANGLE_NAMES[l.angleIndex]} angle, ${POWER_NAMES[l.powerIndex]} power, ${l.windowLabel} catch window`
-          : ''
-      );
     };
-    grid.addEventListener('keydown', (e) => {
-      const at = cells.findIndex(
-        (c) => c.getAttribute('aria-checked') === 'true'
-      );
-      const moves: Record<string, number> = {
-        ArrowLeft: -1,
-        ArrowRight: 1,
-        ArrowUp: -3,
-        ArrowDown: 3,
-      };
-      const d = moves[e.key];
-      if (d === undefined) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const next = cells[clamp(at + d, 0, cells.length - 1)];
-      next?.click();
-      next?.focus();
-    });
-    this.openSheet(
-      h('p', {
-        class: 'eyebrow',
-        text: `Prepare the handoff · hand #${r.hopNumber}`,
-      }),
-      h('h2', { text: 'How should it fly to the next player?' }),
-      preview,
-      grid,
-      summary,
-      this.sendButton(false)
+    const angle = stepper(
+      'Angle',
+      ANGLE_NAMES,
+      () => current().a,
+      (v) => select(v, current().p)
     );
-    if (this.choice) select(this.choice);
+    const power = stepper(
+      'Power',
+      POWER_NAMES,
+      () => current().p,
+      (v) => select(current().a, v)
+    );
+    replace(
+      this.handoffBox,
+      h('p', {
+        class: 'sr-only',
+        text: 'Catch saved. Choose its next launch: all nine launches are certified catchable.',
+      }),
+      angle,
+      power,
+      h('div', { class: 'send-row' }, windowChip, this.sendButton(false))
+    );
+    this.dockShow('handoff');
+    const c = current();
+    select(c.a, c.p);
   }
 
   private sendButton(deliver: boolean): HTMLButtonElement {
@@ -1233,7 +1331,7 @@ export class Play {
         (e.currentTarget as HTMLButtonElement).disabled = true;
         void this.send(deliver);
       },
-      { class: 'btn-big btn-wide', icon: 'send' }
+      { class: 'btn-big btn-wide', icon: 'play' }
     );
   }
 
@@ -1317,58 +1415,63 @@ export class Play {
     );
   }
 
+  /** State 4: the parcel waits in the mailbox; its stamps show the way. */
   private showSent(r: SendResponse): void {
     this.phase = 'sent';
     if (this.reservation)
       this.reservation = { ...this.reservation, status: 'SENT' };
     this.meta.hidden = true;
+    this.timer.hidden = true;
     this.titleS.textContent = r.delivered
       ? `Delivered as safe hand #${r.hopNumber}`
       : `Sent · you are safe hand #${r.hopNumber}`;
     const s = this.session;
-    const style = s?.kind === 'official' ? s.stampStyle : 'swallow';
-    const rs = r.journey.receiver;
+    const j = r.journey;
+    const rs = j.receiver;
     const copy = rs
-      ? receiverCopy(rs.status, r.journey.historicalHopCount, r.hopNumber)
+      ? receiverCopy(rs.status, j.historicalHopCount, r.hopNumber)
       : null;
     local.setLastJourney({
       chainId: r.chainId,
       status: rs?.status ?? 'PENDING',
-      hops: r.journey.historicalHopCount,
+      hops: j.historicalHopCount,
     });
     window.setTimeout(() => sfx.stamp(), 250);
     if (r.delivered) sfx.deliver();
     const share = `Relay Rescue — ${new Date(r.committedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}: safe hand #${r.hopNumber}, care ${r.careScore}. ${r.delivered ? 'Delivered!' : (copy?.title ?? 'Next receiver pending')}.`;
+    this.setTab(4);
+    this.setPills();
+    const max = window.innerWidth < 360 ? 3 : 4;
+    replace(
+      this.topCard,
+      pill(
+        `${j.historicalHopCount} safe ${j.historicalHopCount === 1 ? 'catch' : 'catches'}`,
+        'green',
+        'check'
+      ),
+      h(
+        'div',
+        { class: 'card' },
+        stampRow(j.stamps, { next: !r.delivered, max })
+      ),
+      pill(
+        copy?.title ?? r.receiverMessage,
+        r.delivered ? 'green' : 'cream',
+        r.delivered ? 'check' : 'hourglass'
+      )
+    );
+    this.topCard.hidden = false;
     this.openSheet(
-      stampImg(style, 'stamp-pop'),
-      h('p', {
-        class: 'eyebrow',
-        text: r.delivered ? 'Delivered' : 'Verified stamp',
-      }),
       h('h2', {
         text: r.delivered
           ? `Delivered! You were safe hand #${r.hopNumber}`
           : `You are safe hand #${r.hopNumber}`,
       }),
-      h(
-        'div',
-        { class: 'status' },
-        h(
-          'div',
-          { class: `status-icon ${copy?.tone === 'ok' ? '' : 'wait'}` },
-          icon(copy?.icon ?? 'clock')
-        ),
-        h(
-          'div',
-          {},
-          h('h2', { text: copy?.title ?? r.receiverMessage }),
-          h('p', {
-            text: r.delivered
-              ? 'The parcel reached its destination. No more receivers needed.'
-              : 'Come back later to see who catches it next.',
-          })
-        )
-      ),
+      h('p', {
+        text: r.delivered
+          ? 'The parcel reached its destination. No more receivers needed.'
+          : 'Come back later to see who catches it next.',
+      }),
       button(
         'View its journey',
         'primary',
@@ -1538,7 +1641,7 @@ export class Play {
     const text = steps[step];
     if (!text) {
       this.coachBox.hidden = true;
-      this.hint.hidden = false;
+      this.pillsBox.hidden = false;
       return;
     }
     replace(
@@ -1557,7 +1660,7 @@ export class Play {
             track('tutorial_completed', 'skipped');
             this.coachStep = 0;
             this.coachBox.hidden = true;
-            this.hint.hidden = false;
+            this.pillsBox.hidden = false;
             this.room?.setGhost(null);
             this.readyBtn.focus();
           },
@@ -1568,7 +1671,7 @@ export class Play {
       )
     );
     this.coachBox.hidden = false;
-    this.hint.hidden = true;
+    this.pillsBox.hidden = true;
   }
 
   private exit(): void {
