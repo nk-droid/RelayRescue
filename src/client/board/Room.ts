@@ -932,7 +932,7 @@ export class Room extends Phaser.Scene {
       }
     }
     for (const [x0, y0, x1, y1] of segs) {
-      g.lineStyle(8 * r, 0x000000, 0.12);
+      g.lineStyle(9 * r, 0x1d4a44, 0.28);
       g.lineBetween(x0, y0 + 2 * r, x1, y1 + 2 * r);
     }
     for (const [x0, y0, x1, y1] of segs) {
@@ -957,50 +957,104 @@ export class Room extends Phaser.Scene {
         tip.y - Math.sin(ang + 0.45) * 14 * r
       );
     }
-    // Glowing green dashed landing ring with a little flag, above the cradle.
+    // A flat landing marker on the catch plane, with a flag standing on it:
+    // where the next receiver's parcel will come down.
     const rg = this.gfxRing;
     if (!rg) return;
     rg.clear();
+    this.setCatcherDim(true);
     const cx = L.x(target.x);
-    const cy = L.y(target.y) + L.len(0.03);
-    const rx = L.len(reach * 0.9);
-    const ry = rx * 0.32;
-    for (let i = 5; i >= 1; i -= 1) {
-      rg.lineStyle(i * 3 * r, 0x7dff8a, 0.06);
-      rg.strokeEllipse(cx, cy, rx * 2, ry * 2);
+    const cy = L.y(Math.max(geometry.minY, target.y - geometry.radius));
+    const rx = L.len(Math.max(0.07, reach * 0.95));
+    const ry = rx * 0.26;
+    // Soft glow and a translucent disc lying flat.
+    for (let i = 6; i >= 1; i -= 1) {
+      rg.fillStyle(0x7dff8a, 0.035);
+      rg.fillEllipse(cx, cy, rx * 2 + i * 7 * r, ry * 2 + i * 2.6 * r);
     }
-    rg.fillStyle(0x7dff8a, 0.14);
+    rg.fillStyle(0x7dff8a, 0.2);
     rg.fillEllipse(cx, cy, rx * 2, ry * 2);
-    for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
-      rg.lineStyle(3.5 * r, 0x6ff27c, 1);
-      rg.beginPath();
-      rg.arc(cx, cy, 1, a, a + Math.PI / 20);
-      rg.strokePath();
-      const p0 = { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry };
-      const p1 = {
-        x: cx + Math.cos(a + Math.PI / 18) * rx,
-        y: cy + Math.sin(a + Math.PI / 18) * ry,
+    rg.fillStyle(0xffffff, 0.18);
+    rg.fillEllipse(cx, cy - ry * 0.25, rx * 1.2, ry * 0.9);
+    // Dashed rim: short segments along the ellipse, thicker at the front.
+    const dashes = 22;
+    for (let i = 0; i < dashes; i += 1) {
+      const t0 = (i / dashes) * Math.PI * 2;
+      const t1 = t0 + (Math.PI * 2) / dashes / 1.8;
+      const front = Math.sin((t0 + t1) / 2) > 0;
+      const p0 = { x: cx + Math.cos(t0) * rx, y: cy + Math.sin(t0) * ry };
+      const pm = {
+        x: cx + Math.cos((t0 + t1) / 2) * rx,
+        y: cy + Math.sin((t0 + t1) / 2) * ry,
       };
-      rg.lineBetween(p0.x, p0.y, p1.x, p1.y);
+      const p1 = { x: cx + Math.cos(t1) * rx, y: cy + Math.sin(t1) * ry };
+      rg.lineStyle((front ? 4.5 : 3) * r, 0x5fe36c, front ? 1 : 0.8);
+      rg.lineBetween(p0.x, p0.y, pm.x, pm.y);
+      rg.lineBetween(pm.x, pm.y, p1.x, p1.y);
     }
-    const fx = cx + rx * 0.35;
-    rg.lineStyle(3 * r, 0xffffff, 1);
-    rg.lineBetween(fx, cy, fx, cy - L.len(0.09));
+    // The flag stands on the marker, slightly behind its centre.
+    const fx = cx + rx * 0.38;
+    const fy = cy - ry * 0.25;
+    const pole = L.len(0.1);
+    rg.fillStyle(0x1f6e40, 0.35);
+    rg.fillEllipse(fx, fy + 1.5 * r, 10 * r, 3.5 * r);
+    rg.lineStyle(3.2 * r, 0xffffff, 1);
+    rg.lineBetween(fx, fy, fx, fy - pole);
     rg.fillStyle(0xffffff, 1);
+    rg.fillCircle(fx, fy - pole, 2.6 * r);
+    rg.fillStyle(0x43a047, 1);
     rg.fillTriangle(
-      fx,
-      cy - L.len(0.09),
-      fx + L.len(0.05),
-      cy - L.len(0.075),
-      fx,
-      cy - L.len(0.06)
+      fx + 1.5 * r,
+      fy - pole,
+      fx + L.len(0.055),
+      fy - pole + L.len(0.018),
+      fx + 1.5 * r,
+      fy - pole + L.len(0.036)
+    );
+    rg.fillStyle(0xffffff, 0.35);
+    rg.fillTriangle(
+      fx + 1.5 * r,
+      fy - pole,
+      fx + L.len(0.03),
+      fy - pole + L.len(0.01),
+      fx + 1.5 * r,
+      fy - pole + L.len(0.016)
     );
     this.placeLauncher(chosen.incoming);
+  }
+
+  /**
+   * While preparing the handoff the player's own cradle steps back, so the
+   * arc and marker read as the next receiver's landing, not this net.
+   */
+  private setCatcherDim(dim: boolean): void {
+    const parts = [this.gfxCatcher, this.gfxNet, this.gfxGuide].filter(
+      (t): t is NonNullable<typeof t> => t !== null
+    );
+    type Fadable = { alpha: number; setAlpha: (a: number) => unknown };
+    const fades: [Fadable[], number][] = [
+      [parts, dim ? 0.32 : 1],
+      [this.handle ? [this.handle] : [], dim ? 0 : 1],
+    ];
+    for (const [targets, alpha] of fades) {
+      if (targets.length === 0) continue;
+      if (targets.every((t) => Math.abs(t.alpha - alpha) < 0.01)) continue;
+      this.tweens.killTweensOf(targets);
+      if (this.reducedMotion) targets.forEach((t) => t.setAlpha(alpha));
+      else
+        this.tweens.add({
+          targets,
+          alpha,
+          duration: 260,
+          ease: 'Sine.easeOut',
+        });
+    }
   }
 
   clearArcs(): void {
     this.gfxArcs?.clear();
     this.gfxRing?.clear();
+    this.setCatcherDim(false);
     if (this.look) this.placeLauncher(this.look.incoming);
   }
 
