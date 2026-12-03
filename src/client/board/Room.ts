@@ -16,7 +16,7 @@ import {
   paintConfetti,
   paintDot,
   paintGlow,
-  paintLauncher,
+  paintKnob,
   paintParcel,
   paintSpark,
   paintVignette,
@@ -60,13 +60,10 @@ const D = {
 };
 
 const TEAL = 0x238f84;
-const TEAL_DEEP = 0x1b6f67;
 const TEAL_LIGHT = 0x7fd6c9;
 const CREAM = 0xfff4d8;
 const CORAL = 0xe97860;
 const GOLD = 0xf2bd55;
-const WOOD = 0x8a5634;
-const WOOD_LIGHT = 0xc98a55;
 const INK = 0x243c42;
 
 const PARCEL_TEX = 256;
@@ -79,6 +76,8 @@ const PARALLAX = 10;
 export class Room extends Phaser.Scene {
   reducedMotion = false;
   layout: Layout = makeLayout(400, 600, 1);
+  /** Device pixels of floor kept clear for the overlaid controls. */
+  private insetBottom = 0;
   /** Called every frame before drawing, with milliseconds elapsed. */
   tick: ((ms: number) => void) | null = null;
 
@@ -122,7 +121,6 @@ export class Room extends Phaser.Scene {
   private trail: Pt[] = [];
   private trailing = false;
   private faint: Pt[] = [];
-  private launcherAngle = 0;
   private clock = 0;
   private busy: Phaser.Tweens.Tween[] = [];
 
@@ -131,6 +129,10 @@ export class Room extends Phaser.Scene {
   }
 
   preload(): void {
+    this.load.svg('mailbox', '/assets/mailbox.svg', {
+      width: 240,
+      height: 340,
+    });
     for (const m of ['padded', 'porcelain', 'heavy']) {
       this.load.svg(`art-${m}`, `/assets/parcel-${m}.svg`, {
         width: PARCEL_TEX,
@@ -144,17 +146,9 @@ export class Room extends Phaser.Scene {
     this.makeCanvas('dot', 32, (c) => paintDot(c, 'rgba(255,255,255,1)'));
     this.makeCanvas('spark', 24, paintSpark);
     this.makeCanvas('confetti', 12, paintConfetti);
-    this.makeCanvas('handle', 64, (c) => this.paintHandle(c));
-    const launcher = this.textures.createCanvas('launcher', 240, 90);
-    if (launcher) {
-      paintLauncher(launcher.getCanvas());
-      launcher.refresh();
-    }
+    this.makeCanvas('handle', 64, paintKnob);
     this.gfxPipe = this.add.graphics().setDepth(D.pipe);
-    this.launcher = this.add
-      .image(0, 0, 'launcher')
-      .setDepth(D.launcher)
-      .setOrigin(0.93, 0.5);
+    this.launcher = this.add.image(0, 0, 'mailbox').setDepth(D.launcher);
     this.gfxArcs = this.add.graphics().setDepth(D.arcs);
     this.gfxGhost = this.add.graphics().setDepth(D.ghost);
     this.gfxCatcher = this.add.graphics().setDepth(D.catcher);
@@ -235,47 +229,23 @@ export class Room extends Phaser.Scene {
     tex.refresh();
   }
 
-  private paintHandle(canvas: HTMLCanvasElement): void {
-    const c = canvas.getContext('2d');
-    if (!c) return;
-    const s = canvas.width;
-    const g = c.createRadialGradient(
-      s * 0.42,
-      s * 0.38,
-      2,
-      s / 2,
-      s / 2,
-      s * 0.44
-    );
-    g.addColorStop(0, '#FFF1C2');
-    g.addColorStop(0.55, '#F2BD55');
-    g.addColorStop(1, '#B9822F');
-    c.fillStyle = g;
-    c.beginPath();
-    c.arc(s / 2, s / 2, s * 0.42, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = '#7A4A22';
-    c.beginPath();
-    c.arc(s / 2, s / 2, s * 0.17, 0, Math.PI * 2);
-    c.fill();
-    c.strokeStyle = 'rgba(122,74,34,0.6)';
-    c.lineWidth = s * 0.04;
-    for (let i = 0; i < 4; i += 1) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      c.beginPath();
-      c.moveTo(s / 2 + Math.cos(a) * s * 0.24, s / 2 + Math.sin(a) * s * 0.24);
-      c.lineTo(s / 2 + Math.cos(a) * s * 0.36, s / 2 + Math.sin(a) * s * 0.36);
-      c.stroke();
-    }
-  }
-
   // ------------------------------------------------------------- layout
 
   /** Re-measures and repaints everything that depends on size. */
   relayout(): void {
     const ratio = this.layout.ratio;
-    this.layout = makeLayout(this.scale.width, this.scale.height, ratio);
+    this.layout = makeLayout(
+      this.scale.width,
+      this.scale.height,
+      ratio,
+      this.insetBottom
+    );
     this.repaint();
+  }
+
+  /** CSS pixels at the bottom covered by the control pills. */
+  setInsetBottom(css: number): void {
+    this.insetBottom = css * this.layout.ratio;
   }
 
   /** Safe before the scene boots: only the pixel ratio is recorded. */
@@ -420,46 +390,70 @@ export class Room extends Phaser.Scene {
     }
   }
 
+  /**
+   * The mailbox launcher stands at the manifest's real launch origin: its
+   * mouth is exactly (x0, y0) and it faces into the room.
+   */
   private placeLauncher(incoming: IncomingVector): void {
     const L = this.layout;
     if (!this.launcher || !this.gfxPipe) return;
-    this.launcherAngle = Math.atan2(-incoming.vy0, incoming.vx0);
-    const x = L.x(incoming.x0);
-    const y = L.y(incoming.y0);
-    const len = L.len(0.17);
+    const right = incoming.vx0 < 0;
+    const w = L.len(0.2);
+    const h = (w * 170) / 120;
+    const mx = L.x(incoming.x0);
+    const my = L.y(incoming.y0);
     this.launcher
-      .setPosition(x, y)
-      .setRotation(this.launcherAngle)
-      .setDisplaySize(len, len * 0.375);
-    // The pneumatic tube from the previous station.
-    const back = {
-      x: x - Math.cos(this.launcherAngle) * len * 0.85,
-      y: y - Math.sin(this.launcherAngle) * len * 0.85,
-    };
+      .setFlipX(right)
+      .setOrigin(right ? 1 - 83 / 120 : 83 / 120, 36 / 170)
+      .setDisplaySize(w, h)
+      .setPosition(mx, my);
+    // A cream pedestal from the mailbox down to the floor.
     const g = this.gfxPipe;
     g.clear();
-    const w = L.len(0.03);
-    for (const [width, color, alpha] of [
-      [w * 1.25, 0x3b2414, 0.35],
-      [w, 0xb9822f, 1],
-      [w * 0.55, 0xf2bd55, 1],
-      [w * 0.18, 0xfff1c2, 0.8],
-    ] as const) {
-      g.lineStyle(width, color, alpha);
-      g.beginPath();
-      g.moveTo(back.x, back.y);
-      g.lineTo(back.x, Math.max(0, L.y(1.05)));
-      g.lineTo(back.x, -10);
-      g.strokePath();
+    const bodyCx = right
+      ? mx + (w * (83 - 55)) / 120
+      : mx - (w * (83 - 55)) / 120;
+    const top = my + h * (1 - 36 / 170) - 6 * L.ratio;
+    const pw = w * 0.42;
+    if (top < L.floorY) {
+      g.fillStyle(0x000000, 0.18);
+      g.fillEllipse(bodyCx, L.floorY + 2 * L.ratio, pw * 1.6, 10 * L.ratio);
+      g.fillStyle(0xd9c29e, 1);
+      g.fillRoundedRect(bodyCx - pw / 2, top, pw, L.floorY - top, 6 * L.ratio);
+      g.fillStyle(0xfff6e4, 1);
+      g.fillRoundedRect(
+        bodyCx - pw / 2 + 3 * L.ratio,
+        top,
+        pw * 0.45,
+        L.floorY - top,
+        5 * L.ratio
+      );
+      g.fillStyle(0xe5736a, 1);
+      const bands = Math.max(1, Math.floor((L.floorY - top) / (40 * L.ratio)));
+      for (let i = 1; i <= bands; i += 1) {
+        g.fillRoundedRect(
+          bodyCx - pw / 2 - 2 * L.ratio,
+          top + ((L.floorY - top) * i) / (bands + 1),
+          pw + 4 * L.ratio,
+          7 * L.ratio,
+          3 * L.ratio
+        );
+      }
+      g.fillStyle(0xe5736a, 1);
+      g.fillRoundedRect(
+        bodyCx - pw * 0.8,
+        L.floorY - 10 * L.ratio,
+        pw * 1.6,
+        12 * L.ratio,
+        6 * L.ratio
+      );
     }
-    g.fillStyle(0x8a5634, 1);
-    g.fillRoundedRect(
-      back.x - w * 1.1,
-      back.y - w * 0.9,
-      w * 2.2,
-      w * 1.8,
-      w * 0.4
-    );
+  }
+
+  /** Where the mailbox mouth is, in world units. */
+  get mouth(): Pt {
+    const inc = this.look?.incoming;
+    return inc ? { x: inc.x0, y: inc.y0 } : { x: 0.05, y: 0.66 };
   }
 
   // ------------------------------------------------------------ state in
@@ -555,7 +549,8 @@ export class Room extends Phaser.Scene {
   ): { ax: number; ay: number; bx: number; by: number; cy: number } {
     const w = this.look?.netWidth ?? 0.3;
     const soft = 1 - c.tension / TENSION_MAX;
-    const raise = 0.012 + 0.03 * soft;
+    // Decorative only: a soft sling hangs deeper between taller anchors.
+    const raise = 0.035 + 0.045 * soft;
     return {
       ax: c.x - w / 2,
       bx: c.x + w / 2,
@@ -610,75 +605,78 @@ export class Room extends Phaser.Scene {
     const depth = this.netDepth;
     const { ax, ay, bx, by } = this.netAnchors(c, 0);
     const r = L.ratio;
-    // Cart on the floor with brass wheels.
-    const cartL = L.x(ax - 0.035);
-    const cartR = L.x(bx + 0.035);
-    const cartTop = L.y(0.045);
-    const cartBottom = L.y(0.012);
-    g.fillStyle(0x000000, 0.22);
+    const beam = Math.max(9 * r, L.len(0.034));
+    // Wooden base plank on the rug.
+    const baseL = L.x(ax - 0.06);
+    const baseR = L.x(bx + 0.06);
+    const baseTop = L.y(0.05);
+    const baseBot = L.y(0.0);
+    g.fillStyle(0x000000, 0.2);
     g.fillEllipse(
-      (cartL + cartR) / 2,
-      L.floorY + 2 * r,
-      cartR - cartL + 18 * r,
-      9 * r
+      (baseL + baseR) / 2,
+      baseBot + 3 * r,
+      baseR - baseL + 24 * r,
+      12 * r
     );
-    g.fillStyle(WOOD, 1);
+    g.fillStyle(0xa86a3a, 1);
+    g.fillRoundedRect(baseL, baseTop, baseR - baseL, baseBot - baseTop, 6 * r);
+    g.fillStyle(0xd99a5e, 1);
     g.fillRoundedRect(
-      cartL,
-      cartTop,
-      cartR - cartL,
-      cartBottom - cartTop,
-      5 * r
+      baseL,
+      baseTop,
+      baseR - baseL,
+      (baseBot - baseTop) * 0.55,
+      6 * r
     );
-    g.fillStyle(WOOD_LIGHT, 1);
+    g.fillStyle(0xffffff, 0.28);
     g.fillRoundedRect(
-      cartL + 3 * r,
-      cartTop + 2 * r,
-      cartR - cartL - 6 * r,
+      baseL + 6 * r,
+      baseTop + 2 * r,
+      baseR - baseL - 12 * r,
       3 * r,
       2 * r
     );
-    for (const wx of [cartL + 14 * r, cartR - 14 * r]) {
-      g.fillStyle(0x5a351b, 1);
-      g.fillCircle(wx, L.floorY - 6 * r, 7.5 * r);
-      g.fillStyle(GOLD, 1);
-      g.fillCircle(wx, L.floorY - 6 * r, 3.5 * r);
+    // Two slanted wooden legs, each from a foot joint up to its anchor.
+    const feet = [
+      { fx: ax + 0.045, tx: ax, ty: ay },
+      { fx: bx - 0.045, tx: bx, ty: by },
+    ];
+    const footY = L.y(0.05);
+    for (const f of feet) {
+      const x0 = L.x(f.fx);
+      const x1 = L.x(f.tx);
+      const y1 = L.y(f.ty);
+      g.lineStyle(beam + 3 * r, 0xb98a52, 1);
+      g.lineBetween(x0, footY, x1, y1);
+      g.lineStyle(beam, 0xe8c48c, 1);
+      g.lineBetween(x0, footY, x1, y1);
+      g.lineStyle(beam * 0.3, 0xf8e4bd, 1);
+      g.lineBetween(x0 - beam * 0.18, footY, x1 - beam * 0.18, y1);
+      for (const [jx, jy] of [
+        [x0, footY],
+        [x1, y1],
+      ] as const) {
+        g.fillStyle(0xb9483f, 1);
+        g.fillCircle(jx, jy + 1.5 * r, beam * 0.95);
+      }
+      g.fillStyle(0xe5736a, 1);
+      g.fillCircle(x0, footY, beam * 0.85);
+      g.fillStyle(0xf3e3c3, 1);
+      g.fillCircle(x0, footY, beam * 0.42);
     }
-    // Telescoping posts up to the raised anchors.
-    const postW = Math.max(5 * r, L.len(0.016));
-    for (const [px, py] of [
-      [ax, ay],
-      [bx, by],
-    ] as const) {
-      const x = L.x(px);
-      const top = L.y(py);
-      const mid = L.y(Math.max(0.05, py * 0.45));
-      g.fillStyle(0xb9822f, 1);
-      g.fillRect(x - postW * 0.32, mid, postW * 0.64, cartTop - mid);
-      g.fillStyle(0xfff1c2, 0.6);
-      g.fillRect(x - postW * 0.12, mid, postW * 0.18, cartTop - mid);
-      g.fillStyle(WOOD, 1);
-      g.fillRoundedRect(x - postW / 2, top, postW, mid - top, postW * 0.3);
-      g.fillStyle(WOOD_LIGHT, 1);
-      g.fillRect(x - postW * 0.3, top + 2 * r, postW * 0.2, mid - top - 4 * r);
-      g.fillStyle(GOLD, 1);
-      g.fillRoundedRect(
-        x - postW * 0.62,
-        mid - 3 * r,
-        postW * 1.24,
-        6 * r,
-        2 * r
-      );
-    }
-    // The cloth: a band with mesh, darker when firm (shape and colour both).
+    // The knitted teal sling, darker when firm (shape and colour both).
     const firm = c.tension / TENSION_MAX;
     const top = this.curvePoints(c, depth, this.netWobble);
-    const thick = L.len(0.011) + (1 - firm) * 2 * r;
+    const thick = L.len(0.03) + (1 - firm) * 4 * r;
     const px = top.map((p) => ({ x: L.x(p.x), y: L.y(p.y) }));
-    const bottom = px.map((p) => ({ x: p.x, y: p.y + thick }));
+    // A hammock bowl: thin at the anchors, full in the middle.
+    const bottom = px.map((p, i) => ({
+      x: p.x,
+      y: p.y + thick * (0.45 + Math.sin((i / (px.length - 1)) * Math.PI) * 1.05),
+    }));
     const bandColor = Phaser.Display.Color.Interpolate.ColorWithColor(
-      Phaser.Display.Color.ValueToColor(0x3cbcad),
-      Phaser.Display.Color.ValueToColor(TEAL_DEEP),
+      Phaser.Display.Color.ValueToColor(0x3cb8a8),
+      Phaser.Display.Color.ValueToColor(0x16665d),
       100,
       firm * 100
     );
@@ -687,43 +685,56 @@ export class Room extends Phaser.Scene {
       bandColor.g,
       bandColor.b
     );
-    net.fillStyle(0x000000, 0.18);
+    net.fillStyle(0x000000, 0.16);
     net.fillPoints(
       vecs([
-        ...px.map((p) => ({ x: p.x, y: p.y + thick * 0.9 })),
-        ...bottom.map((p) => ({ x: p.x, y: p.y + thick * 0.9 })).reverse(),
+        ...px.map((p) => ({ x: p.x, y: p.y + thick * 0.8 })),
+        ...bottom.map((p) => ({ x: p.x, y: p.y + thick * 0.8 })).reverse(),
       ]),
       true
     );
     net.fillStyle(band, 1);
-    net.fillPoints(vecs([...px, ...bottom.reverse()]), true);
-    bottom.reverse();
-    net.lineStyle(Math.max(1, 1.2 * r), TEAL_LIGHT, 0.75);
-    for (let i = 0; i < px.length - 1; i += 1) {
+    net.fillPoints(vecs([...px, ...bottom.slice().reverse()]), true);
+    // Knit texture: little v stitches across the band.
+    net.lineStyle(Math.max(1, 1.1 * r), 0x0e4a43, 0.35);
+    for (let i = 1; i < px.length - 1; i += 1) {
       const a = px[i];
-      const b = bottom[i + 1];
-      const a2 = bottom[i];
-      const b2 = px[i + 1];
-      if (a && b && a2 && b2) {
-        net.lineBetween(a.x, a.y, b.x, b.y);
-        net.lineBetween(a2.x, a2.y, b2.x, b2.y);
-      }
+      const b = bottom[i];
+      if (!a || !b) continue;
+      const mid = (a.y + b.y) / 2;
+      net.lineBetween(a.x - 3 * r, a.y + 3 * r, a.x, mid);
+      net.lineBetween(a.x + 3 * r, a.y + 3 * r, a.x, mid);
+      net.lineBetween(a.x - 3 * r, mid, a.x, b.y - 2 * r);
+      net.lineBetween(a.x + 3 * r, mid, a.x, b.y - 2 * r);
     }
-    net.lineStyle(Math.max(1, 1.6 * r), CREAM, 0.9);
+    net.lineStyle(Math.max(1.5, 1.6 * r), 0x7fe0d2, 0.7);
     net.strokePoints(vecs(px), false);
-    // Anchor knobs.
+    // Cream running stitch along the inside edge.
+    net.lineStyle(Math.max(1.5, 1.8 * r), 0xfff1d6, 0.95);
+    const stitch = px.map((p, i) => ({
+      x: p.x,
+      y: p.y + (bottom[i]?.y ?? p.y) - p.y > 0 ? p.y + thick * 0.35 : p.y,
+    }));
+    for (let i = 1; i < stitch.length - 2; i += 2) {
+      const a = stitch[i];
+      const b = stitch[i + 1];
+      if (a && b) net.lineBetween(a.x, a.y, b.x, b.y);
+    }
+    // Coral joint caps at the anchors.
     for (const [kx, ky] of [
       [ax, ay],
       [bx, by],
     ] as const) {
-      net.fillStyle(0x5a351b, 1);
-      net.fillCircle(L.x(kx), L.y(ky), postW * 0.95);
-      net.fillStyle(WOOD_LIGHT, 1);
-      net.fillCircle(
-        L.x(kx) - postW * 0.2,
-        L.y(ky) - postW * 0.25,
-        postW * 0.45
-      );
+      const jx = L.x(kx);
+      const jy = L.y(ky);
+      net.fillStyle(0xb9483f, 1);
+      net.fillCircle(jx, jy + 2 * r, beam * 1.15);
+      net.fillStyle(0xe5736a, 1);
+      net.fillCircle(jx, jy, beam * 1.1);
+      net.fillStyle(0xdad7d0, 1);
+      net.fillCircle(jx, jy, beam * 0.55);
+      net.fillStyle(0xffffff, 0.75);
+      net.fillCircle(jx - beam * 0.22, jy - beam * 0.25, beam * 0.2);
     }
     // Landing guide: exactly the collision plane and opening (RR-SIM-003).
     if (this.guideOn) {
@@ -731,7 +742,7 @@ export class Room extends Phaser.Scene {
       const gx0 = L.x(c.x - this.look.netWidth / 2);
       const gx1 = L.x(c.x + this.look.netWidth / 2);
       const dash = 6 * r;
-      guide.lineStyle(Math.max(1.5, 2 * r), CREAM, 0.95);
+      guide.lineStyle(Math.max(1.5, 2 * r), 0xffffff, 0.9);
       for (let x = gx0; x < gx1; x += dash * 2) {
         guide.lineBetween(x, gy, Math.min(gx1, x + dash), gy);
       }
@@ -739,12 +750,12 @@ export class Room extends Phaser.Scene {
       guide.lineBetween(gx0, gy - 5 * r, gx0, gy + 5 * r);
       guide.lineBetween(gx1, gy - 5 * r, gx1, gy + 5 * r);
     }
-    // The centre handle hangs below the net, above the player's finger.
+    // The centre handle hangs below the sling, above the player's finger.
     const hx = L.x(c.x);
-    const hy = L.y(c.y - depth - 0.055);
-    net.lineStyle(Math.max(2, 3 * r), 0x7a4a22, 1);
+    const hy = L.y(c.y - depth - 0.075);
+    net.lineStyle(Math.max(3, 4 * r), 0x1d6e64, 1);
     net.lineBetween(hx, L.y(c.y - depth) + thick, hx, hy);
-    const hs = Math.max(30 * r, L.len(0.07)) * (this.grabbed ? 1.15 : 1);
+    const hs = Math.max(32 * r, L.len(0.075)) * (this.grabbed ? 1.15 : 1);
     this.handle.setPosition(hx, hy).setDisplaySize(hs, hs);
   }
 
@@ -776,7 +787,7 @@ export class Room extends Phaser.Scene {
     if (first) g.fillCircle(first.x, first.y, 4 * r);
     if (last) g.fillCircle(last.x, last.y, 4 * r);
     g.lineStyle(Math.max(2, 2.5 * r), CREAM, pulse);
-    g.strokeCircle(L.x(c.x), L.y(c.y - 0.055), Math.max(14 * r, L.len(0.035)));
+    g.strokeCircle(L.x(c.x), L.y(c.y - 0.075), Math.max(14 * r, L.len(0.035)));
   }
 
   private drawTrail(): void {
@@ -786,16 +797,43 @@ export class Room extends Phaser.Scene {
     const L = this.layout;
     const r = L.ratio;
     this.faint.forEach((p, i) => {
-      const a = 0.55 * (1 - i / Math.max(1, this.faint.length));
-      g.fillStyle(CREAM, a);
-      g.fillCircle(L.x(p.x), L.y(p.y), 2.6 * r);
-      g.fillStyle(INK, a * 0.4);
-      g.fillCircle(L.x(p.x), L.y(p.y) + 1.2 * r, 2.6 * r);
-    });
-    this.trail.forEach((p, i) => {
-      const a = (i / this.trail.length) * 0.3;
+      const a = 0.85 * (1 - i / Math.max(1, this.faint.length));
+      g.fillStyle(0x000000, a * 0.15);
+      g.fillCircle(L.x(p.x), L.y(p.y) + 1.5 * r, 3.4 * r);
       g.fillStyle(0xffffff, a);
-      g.fillCircle(L.x(p.x), L.y(p.y), (2 + (i / this.trail.length) * 6) * r);
+      g.fillCircle(L.x(p.x), L.y(p.y), 3.2 * r);
+    });
+    const n = this.trail.length;
+    if (n < 2) return;
+    const last = this.trail[n - 1];
+    const prev = this.trail[Math.max(0, n - 4)];
+    if (!last || !prev) return;
+    // Dotted trail behind the parcel.
+    this.trail.forEach((p, i) => {
+      if (i % 2 || i > n - 3) return;
+      g.fillStyle(0xffffff, (i / n) * 0.9);
+      g.fillCircle(L.x(p.x), L.y(p.y), (2 + (i / n) * 3) * r);
+    });
+    // Three soft speed streaks along the direction of flight.
+    const dx = L.x(last.x) - L.x(prev.x);
+    const dy = L.y(last.y) - L.y(prev.y);
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const hx = L.x(last.x);
+    const hy = L.y(last.y);
+    const size = L.len(this.look?.radius ?? 0.035);
+    [-0.7, 0, 0.7].forEach((o, i) => {
+      const sx = hx - ux * size * 1.4 + nx * size * o;
+      const sy = hy - uy * size * 1.4 + ny * size * o;
+      const sl = size * (2.4 + (i === 1 ? 1 : 0));
+      g.lineStyle(3 * r, 0xffffff, 0.55);
+      g.lineBetween(sx, sy, sx - ux * sl, sy - uy * sl);
+      g.lineStyle(1.5 * r, 0xffffff, 0.9);
+      g.lineBetween(sx, sy, sx - ux * sl * 0.6, sy - uy * sl * 0.6);
     });
   }
 
@@ -835,45 +873,97 @@ export class Room extends Phaser.Scene {
     const chosen = launches.find((l) => l.id === selected) ?? null;
     for (const l of launches) {
       if (l === chosen) continue;
-      const path = flightPath(setupFor(l.incoming), 4, 4);
-      const pts = path.map((p) => ({ x: L.x(p.x), y: L.y(p.y) }));
-      g.lineStyle(3 * r, CREAM, 0.35);
-      g.strokePoints(vecs(pts), false);
-      g.lineStyle(1.4 * r, INK, 0.28);
+      const pts = flightPath(setupFor(l.incoming), 4, 4).map((p) => ({
+        x: L.x(p.x),
+        y: L.y(p.y),
+      }));
+      g.lineStyle(2 * r, 0xffffff, 0.28);
       g.strokePoints(vecs(pts), false);
     }
     if (!chosen) return;
     const setup = setupFor(chosen.incoming);
-    const path = flightPath(setup, 4, 3);
+    const path = flightPath(setup, 4, 2);
     const { geometry } = setup;
     const reach = geometry.netWidth / 2 - geometry.radius;
-    const inWindow = (p: { x: number; y: number; vy: number }): boolean =>
-      p.vy < 0 &&
-      p.y >= geometry.minY + geometry.radius &&
-      p.y <= geometry.maxY + geometry.radius &&
-      p.x >= geometry.minX - reach &&
-      p.x <= geometry.maxX + reach;
-    // Glow under the catch window.
-    g.lineStyle(L.len(0.045), TEAL_LIGHT, 0.22);
-    g.beginPath();
-    let open = false;
-    for (const p of path) {
-      if (inWindow(p)) {
-        if (!open) g.moveTo(L.x(p.x), L.y(p.y));
-        else g.lineTo(L.x(p.x), L.y(p.y));
-        open = true;
+    const win = path.filter(
+      (p) =>
+        p.vy < 0 &&
+        p.y >= geometry.minY + geometry.radius &&
+        p.y <= geometry.maxY + geometry.radius &&
+        p.x >= geometry.minX - reach &&
+        p.x <= geometry.maxX + reach
+    );
+    const target = win[Math.floor(win.length / 2)] ?? path[path.length - 1];
+    if (!target) return;
+    const end = path.indexOf(target);
+    // Dashed white arc from the mailbox mouth to the landing ring.
+    const pts = path
+      .slice(0, end + 1)
+      .map((p) => ({ x: L.x(p.x), y: L.y(p.y) }));
+    let along = 0;
+    for (let i = 1; i < pts.length; i += 1) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      if (!a || !b) continue;
+      const seg = Math.hypot(b.x - a.x, b.y - a.y);
+      if (Math.floor(along / (14 * r)) % 2 === 0) {
+        g.lineStyle(7 * r, 0x000000, 0.12);
+        g.lineBetween(a.x, a.y + 2 * r, b.x, b.y + 2 * r);
+        g.lineStyle(5 * r, 0xffffff, 0.95);
+        g.lineBetween(a.x, a.y, b.x, b.y);
       }
+      along += seg;
     }
-    g.strokePath();
-    path.forEach((p, i) => {
-      const win = inWindow(p);
-      g.fillStyle(win ? TEAL : CORAL, 1);
-      g.fillCircle(L.x(p.x), L.y(p.y), (win ? 3.6 : 3) * r);
-      if (i % 6 === 3 && !win) {
-        g.fillStyle(CREAM, 1);
-        g.fillCircle(L.x(p.x), L.y(p.y), 1.3 * r);
-      }
-    });
+    // Arrow head at the ring.
+    const tip = pts[pts.length - 1];
+    const before = pts[Math.max(0, pts.length - 4)];
+    if (tip && before) {
+      const ang = Math.atan2(tip.y - before.y, tip.x - before.x);
+      g.fillStyle(0xffffff, 1);
+      g.fillTriangle(
+        tip.x,
+        tip.y,
+        tip.x - Math.cos(ang - 0.45) * 14 * r,
+        tip.y - Math.sin(ang - 0.45) * 14 * r,
+        tip.x - Math.cos(ang + 0.45) * 14 * r,
+        tip.y - Math.sin(ang + 0.45) * 14 * r
+      );
+    }
+    // Glowing green dashed landing ring with a little flag.
+    const cx = L.x(target.x);
+    const cy = L.y(target.y) + L.len(0.03);
+    const rx = L.len(reach * 0.9);
+    const ry = rx * 0.32;
+    for (let i = 5; i >= 1; i -= 1) {
+      g.lineStyle(i * 3 * r, 0x7dff8a, 0.06);
+      g.strokeEllipse(cx, cy, rx * 2, ry * 2);
+    }
+    g.fillStyle(0x7dff8a, 0.14);
+    g.fillEllipse(cx, cy, rx * 2, ry * 2);
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 10) {
+      g.lineStyle(3.5 * r, 0x6ff27c, 1);
+      g.beginPath();
+      g.arc(cx, cy, 1, a, a + Math.PI / 20);
+      g.strokePath();
+      const p0 = { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry };
+      const p1 = {
+        x: cx + Math.cos(a + Math.PI / 18) * rx,
+        y: cy + Math.sin(a + Math.PI / 18) * ry,
+      };
+      g.lineBetween(p0.x, p0.y, p1.x, p1.y);
+    }
+    const fx = cx + rx * 0.35;
+    g.lineStyle(3 * r, 0xffffff, 1);
+    g.lineBetween(fx, cy, fx, cy - L.len(0.09));
+    g.fillStyle(0xffffff, 1);
+    g.fillTriangle(
+      fx,
+      cy - L.len(0.09),
+      fx + L.len(0.05),
+      cy - L.len(0.075),
+      fx,
+      cy - L.len(0.06)
+    );
     this.placeLauncher(chosen.incoming);
   }
 
@@ -891,16 +981,44 @@ export class Room extends Phaser.Scene {
     const { x0, y0 } = this.look.incoming;
     if (!this.reducedMotion) {
       this.puffs?.explode(10, L.x(x0), L.y(y0));
-      const back = L.len(0.025);
+      const sy = this.launcher.scaleY;
       this.tweens.add({
         targets: this.launcher,
-        x: L.x(x0) - Math.cos(this.launcherAngle) * back,
-        y: L.y(y0) - Math.sin(this.launcherAngle) * back,
+        scaleY: sy * 0.92,
         duration: 90,
         yoyo: true,
         ease: 'Quad.easeOut',
       });
     }
+  }
+
+  /** The caught parcel hops into the mailbox mouth, ready to go. */
+  parcelToMouth(onDone?: () => void): void {
+    const start = this.parcelAt ?? { x: 0.5, y: 0.4 };
+    const m = this.mouth;
+    const dest = {
+      x: m.x + (this.look && this.look.incoming.vx0 < 0 ? -0.02 : 0.02),
+      y: m.y,
+    };
+    this.netDepth = 0;
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: this.reducedMotion ? 120 : 650,
+      ease: 'Sine.easeInOut',
+      onUpdate: (tw) => {
+        const t = tw.getValue() ?? 0;
+        const hop = this.reducedMotion ? 0 : Math.sin(t * Math.PI) * 0.12;
+        this.setParcel(
+          {
+            x: start.x + (dest.x - start.x) * t,
+            y: start.y + (dest.y - start.y) * t + hop,
+          },
+          (1 - t) * this.parcelSpin
+        );
+      },
+      onComplete: () => onDone?.(),
+    });
   }
 
   /**
@@ -1142,7 +1260,6 @@ export class Room extends Phaser.Scene {
   /** Off it goes: into the launcher and up the tube, or delivered. */
   playSend(deliver: boolean, onDone: () => void): void {
     const L = this.layout;
-    const start = this.parcelAt ?? { x: 0.5, y: 0.4 };
     if (!this.look) {
       onDone();
       return;
@@ -1150,6 +1267,7 @@ export class Room extends Phaser.Scene {
     const reduced = this.reducedMotion;
     this.netDepth = 0;
     if (deliver) {
+      const start = this.parcelAt ?? this.mouth;
       this.tweens.addCounter({
         from: 0,
         to: 1,
@@ -1164,7 +1282,6 @@ export class Room extends Phaser.Scene {
             },
             Math.sin(t * Math.PI) * 0.3
           );
-          this.parcel?.setScale(this.parcel.scaleX);
         },
         onComplete: () => {
           if (!reduced) this.confetti?.explode(70, L.x(0.5), L.y(0.78));
@@ -1173,38 +1290,16 @@ export class Room extends Phaser.Scene {
       });
       return;
     }
-    const muzzle = { x: this.look.incoming.x0, y: this.look.incoming.y0 };
-    this.tweens.addCounter({
-      from: 0,
-      to: 1,
-      duration: reduced ? 260 : 900,
-      ease: 'Sine.easeInOut',
-      onUpdate: (tw) => {
-        const t = tw.getValue() ?? 0;
-        const hop = Math.sin(t * Math.PI) * 0.18;
-        this.setParcel(
-          {
-            x: start.x + (muzzle.x - start.x) * t,
-            y: start.y + (muzzle.y - start.y) * t + hop,
-          },
-          t * Math.PI * 2
-        );
-      },
-      onComplete: () => {
-        this.playLaunch();
-        this.parcel?.setAlpha(1);
-        this.tweens.add({
-          targets: this.parcel,
-          alpha: 0,
-          duration: reduced ? 120 : 300,
-          onComplete: () => {
-            this.setParcel(null);
-            this.parcel?.setAlpha(1);
-            onDone();
-          },
-        });
-      },
-    });
+    const go = (): void => {
+      this.playLaunch();
+      if (!reduced)
+        this.sparks?.explode(16, L.x(this.mouth.x), L.y(this.mouth.y));
+      window.setTimeout(onDone, reduced ? 80 : 420);
+    };
+    const at = this.parcelAt;
+    const m = this.mouth;
+    if (at && Math.abs(at.x - m.x) < 0.05 && Math.abs(at.y - m.y) < 0.05) go();
+    else this.parcelToMouth(go);
   }
 
   /** Stops loose tweens and expensive ambience while hidden. */

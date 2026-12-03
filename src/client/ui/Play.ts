@@ -85,7 +85,7 @@ type Phase =
   | 'sent'
   | 'ended';
 
-const HANDLE_DROP = 0.055;
+const HANDLE_DROP = 0.075;
 const KEY_STEP = 0.01;
 
 export const setupFrom = (

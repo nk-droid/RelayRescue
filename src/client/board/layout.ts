@@ -19,8 +19,14 @@ export type Layout = {
   toWorld: (px: number, py: number) => { x: number; y: number };
 };
 
-export const makeLayout = (w: number, h: number, ratio: number): Layout => {
-  const floorBand = Math.max(22 * ratio, h * 0.075);
+/** `bottom` reserves device pixels of floor under the overlaid controls. */
+export const makeLayout = (
+  w: number,
+  h: number,
+  ratio: number,
+  bottom = 0
+): Layout => {
+  const floorBand = Math.max(22 * ratio, h * 0.075, Math.min(bottom, h * 0.32));
   const topPad = Math.max(10 * ratio, h * 0.03);
   const s = Math.max(10, Math.min(w * 0.985, h - floorBand - topPad));
   const ox = (w - s) / 2;
