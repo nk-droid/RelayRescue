@@ -136,3 +136,32 @@ export const plural = (n: number, one: string, many = `${one}s`): string =>
   `${n} ${n === 1 ? one : many}`;
 
 export const ordinalHand = (n: number): string => `safe hand #${n}`;
+
+export type PillKind = 'cream' | 'yellow' | 'green' | 'red';
+
+/** A cream clay pill with an icon and text; status never by colour alone. */
+export const pill = (
+  text: string,
+  kind: PillKind,
+  glyph: IconName | 'check',
+  sub?: Node | string
+): HTMLElement =>
+  h(
+    'span',
+    { class: `pill ${kind} ${sub ? 'wrap' : ''}`.trim() },
+    glyph === 'check'
+      ? h('span', { class: 'ck' }, icon('check'))
+      : h('span', { class: 'pi' }, icon(glyph)),
+    h('span', {}, text, sub ? h('small', {}, sub) : null)
+  );
+
+const TABS = {
+  1: 'Incoming',
+  2: 'Soft catch',
+  3: 'Prepare the handoff',
+  4: 'Keep it going',
+} as const;
+
+/** A numbered red felt state tab (SRS §3.1's four states). */
+export const tab = (n: 1 | 2 | 3 | 4, text: string = TABS[n]): HTMLElement =>
+  h('div', { class: 'tab felt' }, h('b', { text: String(n) }), text);
