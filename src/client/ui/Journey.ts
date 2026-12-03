@@ -3,8 +3,8 @@ import type { JourneyView } from '../../shared/api.ts';
 import { formatShortDay } from '../../shared/dates.ts';
 import { api, ApiError, track } from '../api.ts';
 import { local } from '../state/local.ts';
-import { stampImg } from './art.ts';
-import { button, h, icon, iconButton, replace } from './dom.ts';
+import { stampRow } from './portraits.ts';
+import { button, h, iconButton, pill, replace, tab } from './dom.ts';
 import { errorCopy } from './errors.ts';
 import { clockTime, receiverCopy } from './text.ts';
 
@@ -39,14 +39,15 @@ export class Journey {
         iconButton('back', 'Back', () => this.back()),
         h(
           'div',
-          { class: 'brand' },
+          { class: 'banner-wrap' },
           h(
             'div',
-            { class: 'wordmark' },
-            'Its journey',
-            h('small', { text: 'Verified stamps only' })
+            { class: 'banner felt' },
+            h('img', { attrs: { src: '/assets/envelope.svg', alt: '' } }),
+            'Its journey'
           )
-        )
+        ),
+        h('span', { attrs: { style: 'width:44px;flex:none' } })
       ),
       h('div', { class: 'scroll' }, this.body)
     );
@@ -136,59 +137,20 @@ export class Journey {
 
   private render(j: JourneyView): void {
     const withdrawn = j.state === 'WITHDRAWN';
-    const slots = h('div', {
-      class: 'slots',
-      role: 'list',
-      label: 'Twelve stamp slots',
-    });
-    for (let n = 1; n <= HOPS_TO_DELIVER; n += 1) {
-      const stamp = j.stamps.find((s) => s.number === n);
-      const slot = h('div', {
-        class: `slot ${stamp?.mine ? 'mine' : ''} ${n === HOPS_TO_DELIVER && !stamp ? 'goal' : ''}`,
-        role: 'listitem',
-        label: stamp
-          ? `Safe hand ${n}${stamp.mine ? ', you' : ''}${stamp.name ? `, ${stamp.name}` : ''}`
-          : n === HOPS_TO_DELIVER
-            ? 'Destination slot'
-            : `Empty slot ${n}`,
-      });
-      if (stamp) {
-        const im = stampImg(stamp.styleId);
-        im.style.setProperty('--tilt', `${((n * 37) % 9) - 4}deg`);
-        slot.append(im, h('span', { class: 'num', text: String(n) }));
-        if (stamp.mine) slot.append(h('span', { class: 'name', text: 'You' }));
-        else if (stamp.name)
-          slot.append(h('span', { class: 'name', text: stamp.name }));
-      } else {
-        slot.append(n === HOPS_TO_DELIVER ? icon('star') : String(n));
-      }
-      slots.append(slot);
-    }
     const r = j.receiver;
     const copy = r
       ? receiverCopy(r.status, j.historicalHopCount, j.myHopNumber)
       : null;
-    const status = copy
-      ? h(
-          'article',
-          { class: 'card status', attrs: { 'aria-live': 'polite' } },
-          h(
-            'div',
-            {
-              class: `status-icon ${copy.tone === 'ok' ? '' : copy.tone === 'bad' ? 'bad' : 'wait'}`,
-            },
-            icon(copy.icon)
-          ),
-          h(
-            'div',
-            {},
-            h('h2', { text: copy.title }),
-            h('p', { text: copy.detail }),
-            h('p', {
-              class: 'updated',
-              text: `Updated ${clockTime(j.updatedAt)} · checks every 30 seconds while open`,
-            })
-          )
+    const open = j.state === 'ACTIVE' && j.historicalHopCount < HOPS_TO_DELIVER;
+    const statusPill = copy
+      ? pill(
+          copy.title,
+          copy.tone === 'ok' ? 'green' : copy.tone === 'bad' ? 'red' : 'cream',
+          copy.tone === 'ok'
+            ? 'check'
+            : copy.icon === 'clock'
+              ? 'hourglass'
+              : copy.icon
         )
       : null;
     const timeline = h(
@@ -216,28 +178,50 @@ export class Journey {
     replace(
       this.body,
       h(
-        'div',
-        { class: 'tag' },
-        h('img', {
-          class: 'tag-parcel',
-          attrs: { src: `/assets/parcel-${this.material}.svg`, alt: '' },
-        }),
-        h('h2', {
-          text: withdrawn
-            ? 'Journey withdrawn'
-            : j.state === 'DELIVERED'
-              ? 'Delivered!'
-              : 'Parcel route',
-        }),
+        'article',
+        { class: 'card journey-card', attrs: { 'aria-live': 'polite' } },
+        tab(4),
+        h(
+          'div',
+          { class: 'journey-head' },
+          h('img', {
+            attrs: { src: `/assets/parcel-${this.material}.svg`, alt: '' },
+          }),
+          h('h2', {
+            class: 'title',
+            text: withdrawn
+              ? 'Journey withdrawn'
+              : j.state === 'DELIVERED'
+                ? 'Delivered!'
+                : 'Parcel route',
+          }),
+          h('p', {
+            text: withdrawn
+              ? `Historical length ${j.historicalHopCount}; ${j.eligibleHopCount} still counted`
+              : `${formatShortDay(j.dayKey)} · ${j.historicalHopCount} of ${HOPS_TO_DELIVER} safe hands`,
+          })
+        ),
+        withdrawn
+          ? null
+          : h(
+              'div',
+              { class: 'journey-pills' },
+              pill(
+                `${j.historicalHopCount} safe ${j.historicalHopCount === 1 ? 'catch' : 'catches'}`,
+                'green',
+                'check'
+              )
+            ),
+        withdrawn
+          ? null
+          : stampRow(j.stamps, { next: open, max: HOPS_TO_DELIVER }),
+        statusPill ? h('div', { class: 'journey-pills' }, statusPill) : null,
+        copy ? h('p', { class: 'lede center', text: copy.detail }) : null,
         h('p', {
-          class: 'sub',
-          text: withdrawn
-            ? `Historical length ${j.historicalHopCount}; ${j.eligibleHopCount} still counted`
-            : `${formatShortDay(j.dayKey)} · ${j.historicalHopCount} of ${HOPS_TO_DELIVER} safe hands`,
-        }),
-        slots
+          class: 'updated center',
+          text: `Updated ${clockTime(j.updatedAt)} · checks every 30 seconds while open`,
+        })
       ),
-      status,
       j.stamps.length
         ? h(
             'article',
@@ -252,10 +236,6 @@ export class Journey {
         button('Back', 'secondary', () => this.back(), { icon: 'back' }),
         button('Report', 'ghost', () => this.onReport(j.chainId), {
           icon: 'flag',
-          attrs: {
-            style:
-              'color:var(--cream);box-shadow:inset 0 0 0 2px rgba(255,244,216,.3)',
-          },
         })
       )
     );

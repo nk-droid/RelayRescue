@@ -3,7 +3,17 @@ import { formatCountdown, formatShortDay } from '../../shared/dates.ts';
 import { serverNow } from '../api.ts';
 import { local } from '../state/local.ts';
 import { heroArt, stampImg } from './art.ts';
-import { button, h, icon, iconButton, img, plural, replace } from './dom.ts';
+import {
+  button,
+  h,
+  icon,
+  iconButton,
+  img,
+  pill,
+  plural,
+  replace,
+  tab,
+} from './dom.ts';
 import { MATERIAL_LABEL, receiverCopy } from './text.ts';
 
 export type HomeHooks = {
@@ -90,21 +100,34 @@ export class Home {
     const top = h(
       'header',
       { class: 'topbar' },
+      this.soundBtn,
       h(
         'div',
-        { class: 'brand' },
-        img('/assets/emblem.svg', '', ''),
+        { class: 'banner-wrap' },
         h(
           'div',
-          { class: 'wordmark' },
-          'Relay Rescue',
-          h('small', { text: formatShortDay(b.day.dayKey) })
+          { class: 'banner felt' },
+          img('/assets/envelope.svg', '', ''),
+          'Relay Rescue'
         )
       ),
-      this.soundBtn,
       iconButton('gear', 'Settings', () => this.hooks.onSettings())
     );
-    const page = h('div', { class: 'page home-wide' });
+    const page = h(
+      'div',
+      { class: 'page home-wide' },
+      h(
+        'div',
+        { class: 'span datechip' },
+        pill(
+          archive
+            ? `Closed · ${formatShortDay(b.day.dayKey)}`
+            : formatShortDay(b.day.dayKey),
+          'cream',
+          'calendar'
+        )
+      )
+    );
     const left = h('div', { class: 'cta', attrs: { style: 'gap:14px' } });
     const right = h('div', { class: 'cta', attrs: { style: 'gap:14px' } });
 
@@ -369,7 +392,7 @@ export class Home {
         ),
         button(
           'View its journey',
-          'teal',
+          'primary',
           () => this.hooks.onJourney(journey.chainId),
           { icon: 'route', class: 'btn-wide' }
         )
@@ -550,23 +573,8 @@ export class Home {
 
   /** Three steps for newcomers: catch, send, come back. */
   private stepsCard(): HTMLElement {
-    const step = (
-      n: number,
-      glyph: Parameters<typeof icon>[0],
-      title: string,
-      text: string
-    ) =>
-      h(
-        'li',
-        { class: 'step' },
-        h(
-          'span',
-          { class: 'step-icon' },
-          icon(glyph),
-          h('b', { text: String(n) })
-        ),
-        h('div', {}, h('strong', { text: title }), h('p', { text }))
-      );
+    const step = (n: 1 | 2 | 3 | 4, text: string) =>
+      h('li', { class: 'step' }, tab(n), h('p', { text }));
     return h(
       'article',
       { class: 'card' },
@@ -576,22 +584,14 @@ export class Home {
         { class: 'steps' },
         step(
           1,
-          'parcel',
-          'Catch',
           'Place the net and pick soft or firm. Three tries on one parcel.'
         ),
         step(
           2,
-          'send',
-          'Send it on',
-          'Choose one of nine certified launches for the next player.'
+          'Stop it gently: a soft net needs room, a firm net gives a jolt.'
         ),
-        step(
-          3,
-          'route',
-          'Come back',
-          'Watch your stamp travel. Twelve safe hands deliver it.'
-        )
+        step(3, 'Choose one of nine certified launches for the next player.'),
+        step(4, 'Watch your stamp travel. Twelve safe hands deliver it.')
       )
     );
   }

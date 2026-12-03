@@ -46,14 +46,11 @@ export const heroArt = (
     svg(
       '0 0 132 132',
       'arc',
-      '<path d="M-6 46 C 26 6, 70 4, 96 30" fill="none" stroke="#E97860" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8"/>'
+      '<path d="M30 52 C 50 10, 90 6, 104 34" fill="none" stroke="#E97860" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8"/>'
     ),
     img(parcelSrc(material), '', 'parcel'),
-    svg(
-      '0 0 100 22',
-      'net',
-      '<path d="M4 6 Q 50 26 96 6" fill="none" stroke="#1B6F67" stroke-width="6" stroke-linecap="round"/><path d="M8 8 Q 50 22 92 8" fill="none" stroke="#7FD6C9" stroke-width="1.5" stroke-dasharray="3 3"/><circle cx="4" cy="6" r="4.5" fill="#8A5634"/><circle cx="96" cy="6" r="4.5" fill="#8A5634"/>'
-    )
+    img('/assets/cradle.svg', '', 'cradle'),
+    img('/assets/mailbox.svg', '', 'mailbox')
   );
   const spots = [
     { left: '6px', top: '62px', rot: -14 },
