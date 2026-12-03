@@ -192,7 +192,8 @@ const paintWindow = (
   const k = L.s / 400;
   const x0 = L.x(0.29);
   const x1 = L.x(0.71);
-  const top = L.y(0.97);
+  const spare = Math.max(0, L.floorY - L.s - L.h * 0.12);
+  const top = L.y(0.97) - spare * 0.45;
   const bot = L.y(0.5);
   const w = x1 - x0;
   const arch = w / 2;
@@ -427,66 +428,158 @@ const pottedPlant = (
   }
 };
 
+/** One heart-shaped pothos leaf, tip pointing along +y in local space. */
+const heartLeaf = (c: Ctx, size: number, dark: boolean): void => {
+  const L = size;
+  const g = c.createLinearGradient(-L * 0.6, 0, L * 0.6, L);
+  if (dark) {
+    g.addColorStop(0, '#5FAE4B');
+    g.addColorStop(1, '#2C7330');
+  } else {
+    g.addColorStop(0, '#9BDB6E');
+    g.addColorStop(1, '#4C9F3E');
+  }
+  c.beginPath();
+  c.moveTo(0, L * 0.12);
+  c.bezierCurveTo(
+    -L * 0.18,
+    -L * 0.12,
+    -L * 0.72,
+    -L * 0.04,
+    -L * 0.6,
+    L * 0.38
+  );
+  c.bezierCurveTo(-L * 0.5, L * 0.7, -L * 0.18, L * 0.86, 0, L);
+  c.bezierCurveTo(L * 0.18, L * 0.86, L * 0.5, L * 0.7, L * 0.6, L * 0.38);
+  c.bezierCurveTo(L * 0.72, -L * 0.04, L * 0.18, -L * 0.12, 0, L * 0.12);
+  c.closePath();
+  c.fillStyle = g;
+  c.fill();
+  c.strokeStyle = dark ? 'rgba(20,60,25,0.35)' : 'rgba(40,90,40,0.3)';
+  c.lineWidth = Math.max(0.6, L * 0.04);
+  c.stroke();
+  // Light midrib with two side veins.
+  c.strokeStyle = 'rgba(235,255,210,0.6)';
+  c.lineWidth = Math.max(0.6, L * 0.05);
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(0, L * 0.16);
+  c.quadraticCurveTo(L * 0.04, L * 0.55, 0, L * 0.9);
+  c.moveTo(L * 0.02, L * 0.42);
+  c.lineTo(-L * 0.26, L * 0.3);
+  c.moveTo(L * 0.02, L * 0.42);
+  c.lineTo(L * 0.28, L * 0.32);
+  c.stroke();
+  // Soft highlight on one lobe.
+  const hl = c.createRadialGradient(
+    -L * 0.25,
+    L * 0.3,
+    0,
+    -L * 0.25,
+    L * 0.3,
+    L * 0.32
+  );
+  hl.addColorStop(0, 'rgba(255,255,255,0.35)');
+  hl.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = hl;
+  c.beginPath();
+  c.ellipse(-L * 0.25, L * 0.32, L * 0.22, L * 0.3, 0.3, 0, Math.PI * 2);
+  c.fill();
+};
+
+/** Trailing pothos from the top corners: a few deliberate vines. */
 const paintIvy = (c: Ctx, L: Layout, seed: () => number): void => {
   const k = L.s / 400;
-  const vines = (corner: 'left' | 'right'): void => {
-    const sx = corner === 'left' ? 0 : L.w;
-    const dir = corner === 'left' ? 1 : -1;
-    for (let v = 0; v < 3; v += 1) {
-      const startX = sx + dir * (v * 30 + 8) * k;
-      const len = L.len(0.16 + seed() * 0.2);
-      c.strokeStyle = '#3E7A35';
-      c.lineWidth = 2 * k;
+  const corner = (side: 'left' | 'right'): void => {
+    const dir = side === 'left' ? 1 : -1;
+    const edge = side === 'left' ? 0 : L.w;
+    const beam = Math.max(14 * k, L.h * 0.02);
+    const vines: [number, number, number][] = [
+      [10, 0.46, 0.6],
+      [34, 0.32, -0.4],
+      [58, 0.2, 0.9],
+    ];
+    // Tall phone rooms have spare wall above the world: let vines use it.
+    const headroom = Math.max(0, L.floorY - L.s - beam);
+    vines.forEach(([offset, lenW, sway], v) => {
+      const x0 = edge + dir * offset * k;
+      const y0 = beam * 0.6;
+      const len = L.len(lenW) + headroom * (lenW / 0.46) * 0.32;
+      const x1 = x0 + dir * (18 + sway * 14) * k;
+      const c1 = { x: x0 + dir * 26 * k, y: y0 + len * 0.3 };
+      const c2 = { x: x1 - dir * 22 * k * sway, y: y0 + len * 0.7 };
+      const end = { x: x1, y: y0 + len };
+      const at = (t: number): { x: number; y: number } => {
+        const u = 1 - t;
+        return {
+          x:
+            u * u * u * x0 +
+            3 * u * u * t * c1.x +
+            3 * u * t * t * c2.x +
+            t * t * t * end.x,
+          y:
+            u * u * u * y0 +
+            3 * u * u * t * c1.y +
+            3 * u * t * t * c2.y +
+            t * t * t * end.y,
+        };
+      };
+      c.strokeStyle = '#2F6B2C';
+      c.lineWidth = Math.max(1.2, 2.2 * k);
+      c.lineCap = 'round';
       c.beginPath();
-      c.moveTo(startX, 0);
-      const pts: [number, number][] = [];
-      for (let i = 0; i <= 12; i += 1) {
-        const t = i / 12;
-        const x = startX + Math.sin(t * 5 + v) * 8 * k + dir * t * 14 * k;
-        const y = t * len;
-        pts.push([x, y]);
-        c.lineTo(x, y);
-      }
+      c.moveTo(x0, y0);
+      c.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
       c.stroke();
-      pts.forEach(([x, y], i) => {
-        if (i === 0) return;
-        for (const side of [-1, 1]) {
-          if (seed() < 0.45) continue;
-          const size = (6.5 + seed() * 4) * k;
-          c.save();
-          c.translate(x + side * 5 * k, y);
-          c.rotate(side * (0.6 + seed() * 0.6));
-          const g = c.createRadialGradient(
-            -size * 0.3,
-            -size * 0.3,
-            0,
-            0,
-            0,
-            size * 1.3
-          );
-          g.addColorStop(0, '#A3E07A');
-          g.addColorStop(0.6, '#5DB14E');
-          g.addColorStop(1, '#2F7A33');
-          c.fillStyle = g;
-          c.beginPath();
-          c.moveTo(0, size);
-          c.bezierCurveTo(
-            -size * 1.2,
-            size * 0.2,
-            -size * 0.9,
-            -size,
-            0,
-            -size * 0.5
-          );
-          c.bezierCurveTo(size * 0.9, -size, size * 1.2, size * 0.2, 0, size);
-          c.fill();
-          c.restore();
-        }
-      });
+      const count = Math.max(3, Math.round((len / L.s) * 13));
+      for (let i = 1; i <= count; i += 1) {
+        const t = i / count;
+        const p = at(t);
+        const q = at(Math.min(1, t + 0.02));
+        const tangent = Math.atan2(q.y - p.y, q.x - p.x);
+        const out = i % 2 === 0 ? 1 : -1;
+        const size = (17 + seed() * 6 - t * 5) * k;
+        // A short petiole, then the leaf hanging outward and down.
+        const angle = tangent - Math.PI / 2 + out * (0.95 + seed() * 0.35);
+        const px = p.x + Math.cos(tangent + (out * Math.PI) / 2) * 4 * k;
+        const py = p.y + Math.sin(tangent + (out * Math.PI) / 2) * 4 * k;
+        c.strokeStyle = '#3B7A33';
+        c.lineWidth = Math.max(0.8, 1.4 * k);
+        c.beginPath();
+        c.moveTo(p.x, p.y);
+        c.lineTo(px, py);
+        c.stroke();
+        c.save();
+        c.translate(px, py);
+        c.rotate(angle);
+        c.shadowColor = 'rgba(10,40,30,0.25)';
+        c.shadowBlur = 3 * k;
+        c.shadowOffsetY = 1.5 * k;
+        heartLeaf(c, size, (i + v) % 3 === 0);
+        c.restore();
+      }
+      // A last small leaf at the very tip.
+      c.save();
+      c.translate(end.x, end.y);
+      c.rotate(-0.15 * dir);
+      heartLeaf(c, 9 * k, false);
+      c.restore();
+    });
+    // A tidy cluster where the vines hang from the beam.
+    for (const [dx, rot, sz, dark] of [
+      [8, -0.5, 20, true],
+      [28, 0.35, 18, false],
+      [48, -0.1, 16, true],
+    ] as const) {
+      c.save();
+      c.translate(edge + dir * dx * k, beam * 0.5);
+      c.rotate(rot * dir);
+      heartLeaf(c, sz * k, dark);
+      c.restore();
     }
   };
-  vines('left');
-  vines('right');
+  corner('left');
+  corner('right');
 };
 
 /** Thread spools, plates or crates on a wooden wall shelf. */
