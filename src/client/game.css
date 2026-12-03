@@ -1097,6 +1097,14 @@ button {
   max-width: 100%;
 }
 
+.stage-pills {
+  transition: opacity 0.3s;
+}
+
+.stage.flying .stage-pills {
+  opacity: 0.3;
+}
+
 .stage-pills .pill {
   max-width: calc(100vw - 48px);
 }
@@ -1850,6 +1858,15 @@ button {
 
 .side-info .eyebrow {
   margin-top: 6px;
+}
+
+.side-info .stamp-row {
+  justify-content: flex-start;
+}
+
+.side-info .pstamp {
+  width: 40px;
+  height: 48px;
 }
 
 .mini-stamps {

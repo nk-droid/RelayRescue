@@ -28,7 +28,7 @@ import { sfx, unlockAudio } from '../audio.ts';
 import type { BoardHost } from '../board/host.ts';
 import { local } from '../state/local.ts';
 import { reducedMotion } from '../state/settings.ts';
-import { scoreRing, stampImg } from './art.ts';
+import { scoreRing } from './art.ts';
 import { stampRow } from './portraits.ts';
 import {
   button,
@@ -127,7 +127,7 @@ export class Play {
   private readonly meta = h('div', { class: 'play-meta', hidden: true });
   private readonly stage = h('div', {
     class: 'stage',
-    label: 'Playfield. Drag the gold handle or use the arrow keys.',
+    label: 'Playfield. Drag the round handle or use the arrow keys.',
   });
   private readonly hint = h('div', { class: 'hint', live: 'polite' });
   private readonly coachBox = h('div', { class: 'coach', hidden: true });
@@ -475,12 +475,17 @@ export class Play {
   /** Desktop side panel: the parcel's journey so far and the controls. */
   private renderInfo(session: PlaySession, stamps: string[]): void {
     const m = session.kind === 'training' ? null : session.manifest;
-    const row = h('div', { class: 'mini-stamps' });
-    stamps.slice(-12).forEach((st, i) => {
-      const im = stampImg(st);
-      im.style.transform = `rotate(${((i * 37) % 9) - 4}deg)`;
-      row.append(im);
-    });
+    const row = stampRow(
+      stamps
+        .slice(-12)
+        .map((styleId, i) => ({
+          number: i + 1,
+          styleId,
+          mine: false,
+          name: null,
+        })),
+      { next: false }
+    );
     replace(
       this.info,
       h('p', { class: 'eyebrow', text: "This parcel's journey" }),
@@ -499,7 +504,7 @@ export class Play {
       h(
         'ul',
         { class: 'keys' },
-        h('li', {}, h('kbd', { text: 'Drag' }), ' the gold handle'),
+        h('li', {}, h('kbd', { text: 'Drag' }), ' the round handle'),
         h('li', {}, h('kbd', { text: '← → ↑ ↓' }), ' move the net'),
         h(
           'li',
@@ -814,6 +819,7 @@ export class Play {
     this.hint.textContent = 'Keep steering if you need to';
     room.setFaintTrail([]);
     room.beginTrail();
+    this.stage.classList.add('flying');
     room.playLaunch();
     sfx.launch();
     room.tick = (ms) => this.frame(ms);
@@ -854,6 +860,7 @@ export class Play {
     const run = this.run;
     if (!room || !run) return;
     room.tick = null;
+    this.stage.classList.remove('flying');
     this.phase = 'verifying';
     this.localOutcome = outcome;
     this.hint.textContent = '';
@@ -1627,7 +1634,7 @@ export class Play {
     const steps: Record<number, [string, string]> = {
       1: [
         'Place the net',
-        'Drag the gold handle (or use the arrow keys) so the net sits where the glowing ghost net is.',
+        'Drag the round handle (or use the arrow keys) so the net sits where the glowing ghost net is.',
       ],
       2: [
         'Choose soft or firm',

@@ -56,7 +56,7 @@ export const openHowTo = (): void => {
     ),
     h('h3', { text: '1. Catch' }),
     h('p', {
-      text: 'Drag the gold handle (or use the arrow keys) to place the net, set soft or firm tension with the slider (or [ and ]), then press Ready (Space). You can keep steering while it flies.',
+      text: 'Drag the round handle (or use the arrow keys) to place the net, set soft or firm tension with the slider (or [ and ]), then press Ready (Space). You can keep steering while it flies.',
     }),
     h('p', {
       text: 'A soft net needs room to stop a parcel and can bottom out; a firm net stops it quickly but can jolt it too hard. Catch near the middle so it does not slide off.',
