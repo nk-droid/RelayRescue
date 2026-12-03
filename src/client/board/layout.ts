@@ -19,6 +19,9 @@ export type Layout = {
   toWorld: (px: number, py: number) => { x: number; y: number };
 };
 
+/** World units visible across the canvas width, with a small margin. */
+const VISIBLE_SPAN = 1.25;
+
 /** `bottom` reserves device pixels of floor under the overlaid controls. */
 export const makeLayout = (
   w: number,
@@ -28,7 +31,9 @@ export const makeLayout = (
 ): Layout => {
   const floorBand = Math.max(22 * ratio, h * 0.075, Math.min(bottom, h * 0.32));
   const topPad = Math.max(10 * ratio, h * 0.03);
-  const s = Math.max(10, Math.min(w * 0.985, h - floorBand - topPad));
+  // The visible width spans world x from about -0.125 to 1.125, so a
+  // launcher at either wall (mouth at x0 = 0.05 or 0.95) fits whole.
+  const s = Math.max(10, Math.min(w / VISIBLE_SPAN, h - floorBand - topPad));
   const ox = (w - s) / 2;
   const floorY = h - floorBand;
   return {
