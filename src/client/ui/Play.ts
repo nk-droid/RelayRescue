@@ -1448,7 +1448,7 @@ export class Play {
     const share = `Relay Rescue — ${new Date(r.committedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}: safe hand #${r.hopNumber}, care ${r.careScore}. ${r.delivered ? 'Delivered!' : (copy?.title ?? 'Next receiver pending')}.`;
     this.setTab(4);
     this.setPills();
-    const max = window.innerWidth < 360 ? 3 : 4;
+    const max = window.innerWidth < 340 ? 2 : window.innerWidth < 460 ? 3 : 4;
     replace(
       this.topCard,
       pill(
