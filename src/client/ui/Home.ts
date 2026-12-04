@@ -47,12 +47,7 @@ export type HomeHooks = {
 
 /** A cream chip with a glyph and a few words; never colour alone. */
 const note = (glyph: IconName, text: string, cls = ''): HTMLElement =>
-  h(
-    'p',
-    { class: `cta-chip ${cls}`.trim() },
-    icon(glyph),
-    h('span', { text })
-  );
+  h('p', { class: `cta-chip ${cls}`.trim() }, icon(glyph), h('span', { text }));
 
 /** The entry screen: today's parcel, the player's status and the week. */
 export class Home {
@@ -173,7 +168,10 @@ export class Home {
           'div',
           { class: 'card archive-banner' },
           ribbon('Removed', 'lock'),
-          h('h1', { class: 'title', text: 'This post no longer runs the relay' }),
+          h('h1', {
+            class: 'title',
+            text: 'This post no longer runs the relay',
+          }),
           note('practice', 'Practice still works')
         )
       );
@@ -293,7 +291,12 @@ export class Home {
               })
             )
           : null,
-        h('span', { class: 'rule-chip' }, icon('ribbon'), h('span', { text: m.rule }))
+        h(
+          'span',
+          { class: 'rule-chip' },
+          icon('ribbon'),
+          h('span', { text: m.rule })
+        )
       ),
       h(
         'div',
@@ -340,7 +343,7 @@ export class Home {
         token(
           'stamp',
           c.uniqueCompletedHops,
-          'safe handoffs',
+          'handoffs',
           `${plural(c.uniqueCompletedHops, 'safe handoff')} that day`
         ),
         token(
@@ -359,7 +362,9 @@ export class Home {
       ),
       note(
         'lock',
-        c.final ? 'Totals frozen · never rejoins a live queue' : 'Totals being finalized',
+        c.final
+          ? 'Totals frozen · never rejoins a live queue'
+          : 'Totals being finalized',
         'muted'
       )
     );
@@ -408,7 +413,10 @@ export class Home {
           : null,
         h(
           'div',
-          { class: `st-line tone-${copy?.tone ?? 'wait'}`, attrs: { 'aria-hidden': 'true' } },
+          {
+            class: `st-line tone-${copy?.tone ?? 'wait'}`,
+            attrs: { 'aria-hidden': 'true' },
+          },
           h('span', { class: 'st-ic' }, icon(copy?.icon ?? 'route')),
           h(
             'span',
@@ -442,7 +450,13 @@ export class Home {
         h(
           'div',
           { class: 'status-icon wait' },
-          icon(reason === 'ATTEMPTS' ? 'practice' : reason === 'WITHDRAWN' ? 'lock' : 'clock')
+          icon(
+            reason === 'ATTEMPTS'
+              ? 'practice'
+              : reason === 'WITHDRAWN'
+                ? 'lock'
+                : 'clock'
+          )
         ),
         h(
           'div',
@@ -466,10 +480,15 @@ export class Home {
     const archive = b.post.mode === 'archive';
     const big = (text: string, fn: () => void) =>
       button(text, 'primary', fn, { class: 'btn-big btn-wide' });
-    const training = button('Training', 'secondary', () => this.hooks.onTraining(), {
-      icon: 'practice',
-      label: 'Try a training parcel',
-    });
+    const training = button(
+      'Training',
+      'secondary',
+      () => this.hooks.onTraining(),
+      {
+        icon: 'practice',
+        label: 'Try a training parcel',
+      }
+    );
     const row = (...items: (HTMLElement | null)[]) =>
       h('div', { class: 'row compact' }, ...items);
 
@@ -480,15 +499,21 @@ export class Home {
       if (b.post.canonicalUrl && archive) {
         block.append(
           row(
-            button("Today's post", 'secondary', () => this.hooks.onOpenToday(), {
-              icon: 'calendar',
-              label: "Open today's post",
-            }),
+            button(
+              "Today's post",
+              'secondary',
+              () => this.hooks.onOpenToday(),
+              {
+                icon: 'calendar',
+                label: "Open today's post",
+              }
+            ),
             training
           )
         );
       } else {
-        if (archive) block.append(note('clock', "Today's route is being prepared"));
+        if (archive)
+          block.append(note('clock', "Today's route is being prepared"));
         block.append(row(training));
       }
       return block;
@@ -625,7 +650,9 @@ export class Home {
                 token('stamp', `#${y.hopNumber}`, 'you', ''),
                 h('i', { class: 'rs-sep' }),
                 token('route', y.finalHops, 'safe hands', ''),
-                y.delivered ? token('star', '✓', 'delivered', '', 'gold') : null,
+                y.delivered
+                  ? token('star', '✓', 'delivered', '', 'gold')
+                  : null,
               ]
             : [token('stampEmpty', '—', 'not sent', '')])
       )

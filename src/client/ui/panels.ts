@@ -15,7 +15,7 @@ import { stampImg } from './art.ts';
 import { button, h, icon, img, plural, replace } from './dom.ts';
 import { errorCopy } from './errors.ts';
 import type { IconName } from './icons.ts';
-import { howSteps } from './kit.ts';
+import { howSteps, token } from './kit.ts';
 import { openModal } from './modal.ts';
 
 /** Secondary panels: rules, settings, sharing, privacy, reports, moderation. */
@@ -47,7 +47,9 @@ const toggle = (
       'span',
       {},
       label,
-      glyph ? h('span', { class: 'sr-only', text: `. ${help}` }) : h('small', { text: help })
+      glyph
+        ? h('span', { class: 'sr-only', text: `. ${help}` })
+        : h('small', { text: help })
     ),
     t
   );
@@ -55,7 +57,12 @@ const toggle = (
 
 /** One fair-play rule: a glyph and a few words. */
 const rule = (glyph: IconName, text: string): HTMLElement =>
-  h('li', {}, h('span', { class: 'field-ic' }, icon(glyph)), h('span', { text }));
+  h(
+    'li',
+    {},
+    h('span', { class: 'field-ic' }, icon(glyph)),
+    h('span', { text })
+  );
 
 export const openHowTo = (): void => {
   openModal(
@@ -81,8 +88,18 @@ export const openHowTo = (): void => {
     h(
       'ul',
       { class: 'keys' },
-      h('li', { label: 'Drag the round handle' }, h('kbd', { text: 'Drag' }), icon('move')),
-      h('li', { label: 'Arrow keys move the net' }, h('kbd', { text: '← → ↑ ↓' }), icon('move')),
+      h(
+        'li',
+        { label: 'Drag the round handle' },
+        h('kbd', { text: 'Drag' }),
+        icon('move')
+      ),
+      h(
+        'li',
+        { label: 'Arrow keys move the net' },
+        h('kbd', { text: '← → ↑ ↓' }),
+        icon('move')
+      ),
       h(
         'li',
         { label: 'Bracket keys: softer, firmer' },
@@ -91,7 +108,12 @@ export const openHowTo = (): void => {
         h('kbd', { text: ']' }),
         icon('netFirm')
       ),
-      h('li', { label: 'Space: Ready' }, h('kbd', { text: 'Space' }), icon('target'))
+      h(
+        'li',
+        { label: 'Space: Ready' },
+        h('kbd', { text: 'Space' }),
+        icon('target')
+      )
     ),
     h('h3', { text: 'Fair play' }),
     h(
@@ -392,9 +414,26 @@ export const openPrivacy = (onDone: () => void): void => {
   };
   openModal(
     'My data',
-    h('p', {
-      text: 'Relay Rescue stores only what it needs: your daily eligibility, your stamps and journeys for up to 30 days, and your preferences. Stamps are anonymous unless you choose to show your name. Eligibility limits work only while records are kept; they cannot stop alternate accounts.',
-    }),
+    h('p', { text: 'Relay Rescue stores only what it needs:' }),
+    h(
+      'ul',
+      { class: 'rules' },
+      rule('calendar', 'Your daily eligibility'),
+      rule('stamp', 'Your stamps and journeys, up to 30 days'),
+      rule('gear', 'Your preferences')
+    ),
+    h(
+      'ul',
+      { class: 'rules notes' },
+      rule(
+        'person',
+        'Stamps are anonymous unless you choose to show your name.'
+      ),
+      rule(
+        'lock',
+        'Eligibility limits work only while records are kept; they cannot stop alternate accounts.'
+      )
+    ),
     button(
       'Delete my contribution',
       'secondary',
@@ -438,20 +477,52 @@ export const openHistory = async (): Promise<void> => {
                 { class: 'day-toks', attrs: { 'aria-hidden': 'true' } },
                 ...(d.withdrawn
                   ? [
-                      h('span', { class: 'kind-chip' }, icon('lock'), d.hopNumber ? `#${d.hopNumber} withdrawn` : 'Withdrawn'),
+                      h(
+                        'span',
+                        { class: 'kind-chip' },
+                        icon('lock'),
+                        d.hopNumber ? `#${d.hopNumber} withdrawn` : 'Withdrawn'
+                      ),
                     ]
                   : d.hopNumber
                     ? [
-                        h('span', { class: 'kind-chip' }, icon('stamp'), `#${d.hopNumber}`),
+                        h(
+                          'span',
+                          { class: 'kind-chip' },
+                          icon('stamp'),
+                          `#${d.hopNumber}`
+                        ),
                         d.careScore !== null
-                          ? h('span', { class: 'kind-chip' }, icon('safe'), `care ${d.careScore}`)
+                          ? h(
+                              'span',
+                              { class: 'kind-chip' },
+                              icon('safe'),
+                              `care ${d.careScore}`
+                            )
                           : null,
-                        h('span', { class: 'kind-chip' }, icon('route'), plural(d.chainLength ?? 0, 'hand')),
+                        h(
+                          'span',
+                          { class: 'kind-chip' },
+                          icon('route'),
+                          plural(d.chainLength ?? 0, 'hand')
+                        ),
                         d.delivered
-                          ? h('span', { class: 'kind-chip best' }, icon('star'), 'Delivered')
+                          ? h(
+                              'span',
+                              { class: 'kind-chip best' },
+                              icon('star'),
+                              'Delivered'
+                            )
                           : null,
                       ]
-                    : [h('span', { class: 'kind-chip' }, icon('stampEmpty'), 'Not sent')])
+                    : [
+                        h(
+                          'span',
+                          { class: 'kind-chip' },
+                          icon('stampEmpty'),
+                          'Not sent'
+                        ),
+                      ])
               )
             );
           })
@@ -502,7 +573,11 @@ export const openModerator = async (): Promise<void> => {
       class: 'input',
       attrs: { placeholder: 'chain-…', 'aria-label': 'Journey id to withdraw' },
     });
-    const action = (label: string, fn: () => Promise<unknown>) =>
+    const action = (
+      label: string,
+      fn: () => Promise<unknown>,
+      glyph: IconName = 'check'
+    ) =>
       button(
         label,
         'secondary',
@@ -515,7 +590,7 @@ export const openModerator = async (): Promise<void> => {
             toast(errorCopy(e instanceof ApiError ? e.code : 'NETWORK').title);
           }
         },
-        { class: 'btn-wide' }
+        { class: 'btn-wide', icon: glyph }
       );
     replace(
       body,
@@ -523,9 +598,29 @@ export const openModerator = async (): Promise<void> => {
         text: `Today (UTC ${s.today}): “${s.manifest?.title ?? '—'}” · ${s.manifest?.templateId ?? ''} · ${s.manifest?.status ?? ''}`,
       }),
       h('p', { class: 'mono', text: s.manifest?.certificationId ?? '' }),
-      h('p', {
-        text: `${plural(s.community.uniqueCompletedHops, 'safe handoff')} · ${s.community.deliveredChains} delivered · longest ${s.community.longestChain}`,
-      }),
+      h(
+        'div',
+        { class: 'tally three' },
+        token(
+          'stamp',
+          s.community.uniqueCompletedHops,
+          'handoffs',
+          plural(s.community.uniqueCompletedHops, 'safe handoff')
+        ),
+        token(
+          'star',
+          s.community.deliveredChains,
+          'delivered',
+          `${s.community.deliveredChains} delivered`,
+          'gold'
+        ),
+        token(
+          'route',
+          s.community.longestChain,
+          'longest',
+          `Longest chain ${s.community.longestChain}`
+        )
+      ),
       flag('Daily posting', 'Post a new parcel at 00:00 UTC', 'postingEnabled'),
       flag(
         'Pause posting',
@@ -539,10 +634,12 @@ export const openModerator = async (): Promise<void> => {
           ? `Outbox ${pub.state}${pub.observedPostId ? ` → ${pub.observedPostId}` : ''}${pub.lastErrorCode ? ` (${pub.lastErrorCode})` : ''}`
           : 'Nothing prepared yet.',
       }),
-      action("Post today's parcel now", () => api.admin.publish()),
+      action("Post today's parcel now", () => api.admin.publish(), 'send'),
       pub?.state === 'NEEDS_REVIEW'
-        ? action('Look for the post again', () =>
-            api.admin.recover(pub.id, 'RECONCILE')
+        ? action(
+            'Look for the post again',
+            () => api.admin.recover(pub.id, 'RECONCILE'),
+            'refresh'
           )
         : null,
       pub?.state === 'NEEDS_REVIEW'
@@ -557,17 +654,24 @@ export const openModerator = async (): Promise<void> => {
       ),
       h('h3', { text: 'Withdraw a journey' }),
       chainInput,
-      action('Withdraw it', () => api.admin.withdraw(chainInput.value.trim())),
+      action(
+        'Withdraw it',
+        () => api.admin.withdraw(chainInput.value.trim()),
+        'lock'
+      ),
       s.manifest
-        ? action('Retire this content from future days', () =>
-            api.admin.settings({
-              disabledTemplates: [
-                ...new Set([
-                  ...s.settings.disabledTemplates,
-                  s.manifest?.templateId ?? '',
-                ]),
-              ],
-            })
+        ? action(
+            'Retire from future days',
+            () =>
+              api.admin.settings({
+                disabledTemplates: [
+                  ...new Set([
+                    ...s.settings.disabledTemplates,
+                    s.manifest?.templateId ?? '',
+                  ]),
+                ],
+              }),
+            'calendar'
           )
         : null,
       h('h3', { text: "Today's counters" }),

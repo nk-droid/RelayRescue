@@ -2996,6 +2996,29 @@ details.more summary {
   justify-content: flex-start;
 }
 
+.modal .rules {
+  margin: 8px 0 12px;
+}
+
+.modal .rules.notes li {
+  align-items: flex-start;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.modal .rules.notes .field-ic {
+  background: rgba(47, 53, 53, 0.06);
+  color: var(--muted);
+}
+
+.modal .rules + .btn {
+  margin-bottom: 10px;
+}
+
+.mod-grid .tally {
+  margin: 0 0 4px;
+}
+
 /* ------------------------------------------------------------ home kit */
 
 .card-head {
