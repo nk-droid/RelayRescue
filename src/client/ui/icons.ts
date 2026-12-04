@@ -53,6 +53,38 @@ export const ICONS = {
   hourglass:
     'M6 2h12v2h-1v3.2a5 5 0 0 1-2.4 4.3L13.7 12l.9.5A5 5 0 0 1 17 16.8V20h1v2H6v-2h1v-3.2a5 5 0 0 1 2.4-4.3l.9-.5-.9-.5A5 5 0 0 1 7 7.2V4H6Zm3 2v3.2a3 3 0 0 0 1.4 2.6L12 10.8l1.6-1A3 3 0 0 0 15 7.2V4Zm3 9.2-1.6 1A3 3 0 0 0 9 16.8V20h6v-3.2a3 3 0 0 0-1.4-2.6Z',
   play: 'M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z',
+  /** A perforated postage stamp with a little portrait. */
+  stamp:
+    'M4 3H7a1 1 0 0 0 2 0H11a1 1 0 0 0 2 0H15a1 1 0 0 0 2 0H20V6a1 1 0 0 0 0 2V11a1 1 0 0 0 0 2V16a1 1 0 0 0 0 2V21H17a1 1 0 0 0-2 0H13a1 1 0 0 0-2 0H9a1 1 0 0 0-2 0H4V18a1 1 0 0 0 0-2V13a1 1 0 0 0 0-2V8a1 1 0 0 0 0-2ZM6.8 6.4V17.6H17.2V6.4ZM12 8.4a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6ZM8.4 17.6a3.6 3.4 0 0 1 7.2 0Z',
+  /** The same stamp as an empty perforated frame: not stamped yet. */
+  stampEmpty:
+    'M4 3H7a1 1 0 0 0 2 0H11a1 1 0 0 0 2 0H15a1 1 0 0 0 2 0H20V6a1 1 0 0 0 0 2V11a1 1 0 0 0 0 2V16a1 1 0 0 0 0 2V21H17a1 1 0 0 0-2 0H13a1 1 0 0 0-2 0H9a1 1 0 0 0-2 0H4V18a1 1 0 0 0 0-2V13a1 1 0 0 0 0-2V8a1 1 0 0 0 0-2ZM6 5.6V18.4H18V5.6Z',
+  /** A deep, sagging net between two posts. */
+  netSoft:
+    'M2 5h2.5v9H2Zm17.5 0H22v9h-2.5ZM4.5 6.5c1.6 8.6 13.4 8.6 15 0v2.6c-1.9 9.6-13.1 9.6-15 0Z',
+  /** A taut, nearly flat net between two posts. */
+  netFirm:
+    'M2 6h2.5v9H2Zm17.5 0H22v9h-2.5ZM4.5 9.2c5 1.4 10 1.4 15 0v2.6c-5 1.4-10 1.4-15 0Z',
+  /** A stemmed glass with a crack: the fragile mark on porcelain parcels. */
+  fragile:
+    'M7 2H17V6.5A5 5 0 0 1 13 11.4V18H16V20.5H8V18H11V11.4A5 5 0 0 1 7 6.5ZM12.6 3.6 11 6.1 12.8 7.3 11.4 9.7 14 6.9 12.3 5.9 13.6 3.6Z',
+  /** A kettlebell for heavy crates. */
+  weight:
+    'M8 3H16A2 2 0 0 1 18 5V9.2A6.5 6.5 0 1 1 6 9.2V5A2 2 0 0 1 8 3ZM8.6 5V8.2H15.4V5Z',
+  /** A quilted cushion for padded parcels. */
+  cushion:
+    'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm6 3.4L9.4 9 12 11.6 14.6 9Zm0 6L9.4 15 12 17.6 14.6 15ZM6.6 9.4 5 11v2l1.6 1.6L9.2 12Zm10.8 0L14.8 12l2.6 2.6L19 13v-2Z',
+  /** Four arrows: drag the net anywhere. */
+  move: 'M12 2l3.5 3.5H13V11h5.5V8.5L22 12l-3.5 3.5V13H13v5.5h2.5L12 22l-3.5-3.5H11V13H5.5v2.5L2 12l3.5-3.5V11H11V5.5H8.5Z',
+  /** A dotted launch arc ending in an arrowhead. */
+  launch:
+    'M2.6 19a1.4 1.4 0 1 0 2.8 0 1.4 1.4 0 1 0-2.8 0Zm1.6-4.8a1.4 1.4 0 1 0 2.8 0 1.4 1.4 0 1 0-2.8 0Zm3-4a1.4 1.4 0 1 0 2.8 0 1.4 1.4 0 1 0-2.8 0Zm4-2.4a1.4 1.4 0 1 0 2.8 0 1.4 1.4 0 1 0-2.8 0Zm4.2-.2a1.4 1.4 0 1 0 2.8 0 1.4 1.4 0 1 0-2.8 0ZM19.4 9 22.4 13.4 17.6 13.2Z',
+  /** Half-filled circle for high contrast. */
+  contrast:
+    'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm0 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 0v16a8 8 0 0 1 0-16Z',
+  /** Two waves for motion. */
+  motion:
+    'M3 7.5c3-3 6 3 9 0s6-3 9 0V10c-3-3-6 3-9 0s-6 3-9 0Zm0 7c3-3 6 3 9 0s6-3 9 0V17c-3-3-6 3-9 0s-6 3-9 0Z',
 } as const;
 
 export type IconName = keyof typeof ICONS;
