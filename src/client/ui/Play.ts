@@ -16,7 +16,6 @@ import type {
   MissSide,
 } from '../../shared/core/types.ts';
 import type { TrainingParcel } from '../../shared/content/training.ts';
-import { formatCountdown } from '../../shared/dates.ts';
 import {
   ANGLE_NAMES,
   POWER_NAMES,
@@ -29,6 +28,7 @@ import type { BoardHost } from '../board/host.ts';
 import { local } from '../state/local.ts';
 import { reducedMotion } from '../state/settings.ts';
 import { scoreRing } from './art.ts';
+import { LeaseRing, parcelBadge } from './kit.ts';
 import { stampRow } from './portraits.ts';
 import {
   button,
@@ -118,12 +118,11 @@ export class Play {
   private readonly titleB = h('b');
   private readonly titleS = h('span');
   private readonly pips = h('div', { class: 'pips', role: 'img' });
-  private readonly timer = h('span', {
-    class: 'chip dark timer',
-    hidden: true,
-  });
+  private readonly lease = new LeaseRing('chip dark timer');
+  private readonly timer = this.lease.el;
   private readonly tries = h('span', { class: 'tries' });
   private readonly origin = h('span', { class: 'origin' });
+  private readonly badgeBox = h('span', { class: 'meta-badge' });
   private readonly meta = h('div', { class: 'play-meta', hidden: true });
   private readonly stage = h('div', {
     class: 'stage',
@@ -189,18 +188,26 @@ export class Play {
       icon: 'target',
       attrs: { 'aria-keyshortcuts': 'Space' },
     });
-    const soft = h('button', {
-      class: 'end',
-      text: 'Soft',
-      label: 'Softer ([ key)',
-      onClick: () => this.nudgeTension(-1),
-    });
-    const firm = h('button', {
-      class: 'end',
-      text: 'Firm',
-      label: 'Firmer (] key)',
-      onClick: () => this.nudgeTension(1),
-    });
+    const soft = h(
+      'button',
+      {
+        class: 'end',
+        label: 'Softer ([ key)',
+        onClick: () => this.nudgeTension(-1),
+      },
+      icon('netSoft'),
+      h('span', { text: 'Soft' })
+    );
+    const firm = h(
+      'button',
+      {
+        class: 'end',
+        label: 'Firmer (] key)',
+        onClick: () => this.nudgeTension(1),
+      },
+      icon('netFirm'),
+      h('span', { text: 'Firm' })
+    );
     this.slider.addEventListener('input', () => {
       this.setTension(Number(this.slider.value));
     });
@@ -246,7 +253,6 @@ export class Play {
         { class: 'play-top' },
         iconButton('back', 'Back', () => this.exit()),
         h('div', { class: 'play-title' }, this.titleB, this.titleS),
-        this.timer,
         this.soundBtn,
         this.meta
       ),
@@ -259,9 +265,11 @@ export class Play {
     );
     this.meta.append(
       h('span', { class: 'meta-tries' }, this.pips, this.tries),
-      this.origin
+      this.timer,
+      this.origin,
+      this.badgeBox
     );
-    this.timer.classList.add('pill');
+    this.timer.hidden = true;
     this.root.hidden = true;
     this.bindPointer();
     document.addEventListener('keydown', (e) => this.onKey(e));
@@ -344,7 +352,7 @@ export class Play {
     this.root.hidden = false;
     this.closeSheet();
     this.phase = 'loading';
-    this.hint.textContent = 'Opening the workshop…';
+    this.hint.textContent = 'Opening…';
     const host = await this.prepare();
     host.setActive(true);
     const room = host.room;
@@ -445,6 +453,8 @@ export class Play {
     if (!s) return;
     this.meta.hidden = s.kind !== 'official';
     this.timer.hidden = s.kind !== 'official';
+    const m = s.kind === 'training' ? null : s.manifest;
+    replace(this.badgeBox, m ? parcelBadge(m.material, 'small') : null);
     if (s.kind === 'official') {
       const r = this.reservation ?? s.reservation;
       this.titleB.textContent = "Today's parcel";
@@ -463,12 +473,10 @@ export class Play {
       this.pips.setAttribute('aria-hidden', 'true');
     } else if (s.kind === 'practice') {
       this.titleB.textContent = s.label;
-      this.titleS.textContent = 'Practice · nothing official changes';
+      this.titleS.textContent = 'Practice · never counts';
     } else {
-      this.titleB.textContent = s.tutorial
-        ? 'Training: your first catch'
-        : s.parcel.name;
-      this.titleS.textContent = 'Training parcel · never uses an official try';
+      this.titleB.textContent = s.tutorial ? 'Training' : s.parcel.name;
+      this.titleS.textContent = 'Uses no official try';
     }
   }
 
@@ -486,35 +494,43 @@ export class Play {
         })),
       { next: false }
     );
+    const seed =
+      session.kind === 'official' &&
+      session.reservation.source === 'SYSTEM_SEED';
     replace(
       this.info,
       h('p', { class: 'eyebrow', text: "This parcel's journey" }),
       stamps.length
         ? row
-        : h('p', {
-            text:
-              session.kind === 'official' &&
-              session.reservation.source === 'SYSTEM_SEED'
-                ? 'First parcel on this route: no stamps yet. Yours can be the first.'
-                : 'A fresh parcel with no stamps yet.',
-          }),
+        : h(
+            'p',
+            { class: 'cta-chip muted' },
+            icon('stampEmpty'),
+            h('span', {
+              text: seed ? 'First parcel on this route' : 'No stamps yet',
+            })
+          ),
       m ? h('p', { class: 'eyebrow', text: 'Today' }) : null,
-      m ? h('p', { text: `${m.title}. ${m.rule}.` }) : null,
-      h('p', { class: 'eyebrow', text: 'Controls' }),
+      m ? h('b', { class: 'side-title', text: m.title }) : null,
+      m ? parcelBadge(m.material) : null,
+      m
+        ? h('p', { class: 'rule-chip' }, icon('ribbon'), h('span', { text: m.rule }))
+        : null,
+      h('p', { class: 'eyebrow', text: 'Keys' }),
       h(
         'ul',
         { class: 'keys' },
-        h('li', {}, h('kbd', { text: 'Drag' }), ' the round handle'),
-        h('li', {}, h('kbd', { text: '← → ↑ ↓' }), ' move the net'),
+        h('li', { label: 'Drag the round handle to place the net' }, h('kbd', { text: 'Drag' }), icon('move')),
+        h('li', { label: 'Arrow keys move the net' }, h('kbd', { text: '← → ↑ ↓' }), icon('move')),
         h(
           'li',
-          {},
+          { label: 'Bracket keys: softer, firmer' },
           h('kbd', { text: '[' }),
-          ' ',
+          icon('netSoft'),
           h('kbd', { text: ']' }),
-          ' softer, firmer'
+          icon('netFirm')
         ),
-        h('li', {}, h('kbd', { text: 'Space' }), ' Ready')
+        h('li', { label: 'Space: Ready' }, h('kbd', { text: 'Space' }), icon('target'))
       )
     );
   }
@@ -523,12 +539,7 @@ export class Play {
     const r = this.reservation;
     if (!r || this.timer.hidden || !this.visible) return;
     const left = Date.parse(r.expiresAt) - serverNow();
-    replace(this.timer, icon('clock'), formatCountdown(left));
-    this.timer.classList.toggle('low', left < 30_000);
-    this.timer.setAttribute(
-      'aria-label',
-      `Reservation ends in ${formatCountdown(left)}`
-    );
+    this.lease.set(left, Date.parse(r.expiresAt) - Date.parse(r.createdAt));
     const live = r.status === 'ACTIVE' || r.status === 'CAUGHT';
     if (
       left <= 0 &&
@@ -753,10 +764,7 @@ export class Play {
     this.incomingPills();
     this.readyBtn.disabled = false;
     replace(this.readyBtn, icon('target'), h('span', { text: 'Ready' }));
-    this.hint.textContent =
-      this.session?.kind === 'official'
-        ? `${plural(this.reservation?.attemptsLeft ?? 3, 'try', 'tries')} · place the net, then Ready`
-        : 'Place the net, then Ready';
+    this.hint.textContent = '';
   }
 
   // -------------------------------------------------------------- flight
@@ -771,7 +779,7 @@ export class Play {
     if (s?.kind === 'official' && this.reservation) {
       this.phase = 'starting';
       this.readyBtn.disabled = true;
-      this.hint.textContent = 'Issuing a try…';
+      this.hint.textContent = 'Starting a try…';
       const pre = this.preflight();
       this.startKey ??= newKey();
       try {
@@ -816,7 +824,7 @@ export class Play {
     this.phase = 'flying';
     this.readyBtn.disabled = true;
     replace(this.readyBtn, icon('target'), h('span', { text: 'In flight…' }));
-    this.hint.textContent = 'Keep steering if you need to';
+    this.hint.textContent = 'Keep steering';
     room.setFaintTrail([]);
     room.beginTrail();
     this.stage.classList.add('flying');
@@ -888,7 +896,7 @@ export class Play {
       this.showPractice(outcome);
       return;
     }
-    this.hint.textContent = 'Checking the catch…';
+    this.hint.textContent = 'Checking…';
     this.finishKey = newKey();
     const verified = this.verify(run);
     const [receipt] = await Promise.all([verified, animated]);
