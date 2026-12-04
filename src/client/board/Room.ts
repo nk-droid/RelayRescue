@@ -18,8 +18,14 @@ import {
   paintGlow,
   paintKnob,
   paintParcel,
+  paintShafts,
   paintSpark,
+  paintView,
   paintVignette,
+  paintVine,
+  shaftBox,
+  vinePieces,
+  windowBox,
 } from './paint.ts';
 
 /**
@@ -41,11 +47,16 @@ export type CatcherView = { x: number; y: number; tension: number };
 type Pt = { x: number; y: number };
 
 const D = {
+  view: -1,
   backdrop: 0,
   glow: 1,
+  shafts: 1.5,
   dust: 2,
+  vines: 2.5,
   arcs: 3,
+  wallShade: 3.5,
   pipe: 4,
+  launcherBack: 4.5,
   launcher: 5,
   ghost: 8,
   catcher: 10,
@@ -71,7 +82,21 @@ const PARCEL_TEX = 256;
 /** Graphics only reads x and y from its points. */
 const vecs = (pts: Pt[]): Phaser.Math.Vector2[] =>
   pts as unknown as Phaser.Math.Vector2[];
-const PARALLAX = 10;
+/** CSS pixels of spare wall painted each side for the parallax drift. */
+const PARALLAX = 16;
+/** How far each layer drifts relative to the wall (the playfield is 0). */
+const DRIFT = { view: 2.1, shafts: 0.8, vines: 0.45 };
+/** Frame-rate independent approach factor for a time constant in ms. */
+const approach = (ms: number, tau: number): number =>
+  1 - Math.exp(-ms / Math.max(1, tau));
+
+type Vine = {
+  img: Phaser.GameObjects.Image;
+  ax: number;
+  amp: number;
+  phase: number;
+  period: number;
+};
 
 export class Room extends Phaser.Scene {
   reducedMotion = false;
@@ -88,6 +113,23 @@ export class Room extends Phaser.Scene {
 
   private look: RoomLook | null = null;
   private backdrop: Phaser.GameObjects.Image | null = null;
+  private view: Phaser.GameObjects.Image | null = null;
+  private viewX = 0;
+  private shafts: Phaser.GameObjects.Image | null = null;
+  private shaftsX = 0;
+  private vines: Vine[] = [];
+  private launcherBack: Phaser.GameObjects.Image | null = null;
+  private launcherShade: Phaser.GameObjects.Image | null = null;
+  private parcelShade: Phaser.GameObjects.Image | null = null;
+  private shadowCore: Phaser.GameObjects.Image | null = null;
+  private handleShade: Phaser.GameObjects.Image | null = null;
+  /** Eased parallax focus: follows the net, and the parcel in flight. */
+  private focusX = 0.5;
+  private grabLift = 0;
+  /** The parcel waits at the launcher, breathing a little. */
+  private idle = false;
+  private catcherTarget: CatcherView | null = null;
+  private lastArc: string | null = null;
   private glow: Phaser.GameObjects.Image | null = null;
   private vignette: Phaser.GameObjects.Image | null = null;
   private launcher: Phaser.GameObjects.Image | null = null;
@@ -111,6 +153,7 @@ export class Room extends Phaser.Scene {
   private wind: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
 
   private catcher: CatcherView = { x: 0.5, y: 0.34, tension: 8 };
+  private launcherScale = { x: 1, y: 1 };
   private ghost: CatcherView | null = null;
   private grabbed = false;
   private netDepth = 0;
@@ -148,7 +191,16 @@ export class Room extends Phaser.Scene {
     this.makeCanvas('spark', 24, paintSpark);
     this.makeCanvas('confetti', 12, paintConfetti);
     this.makeCanvas('handle', 64, paintKnob);
+    this.makeCanvas('core', 32, (c) => paintDot(c, 'rgba(255,255,255,1)'));
     this.gfxPipe = this.add.graphics().setDepth(D.pipe);
+    this.launcherShade = this.add
+      .image(0, 0, 'dot')
+      .setDepth(D.wallShade)
+      .setAlpha(0);
+    this.launcherBack = this.add
+      .image(0, 0, 'mailbox')
+      .setDepth(D.launcherBack)
+      .setTint(0x8c3f38);
     this.launcher = this.add.image(0, 0, 'mailbox').setDepth(D.launcher);
     this.gfxArcs = this.add.graphics().setDepth(D.arcs);
     this.gfxRing = this.add.graphics().setDepth(D.handle + 1);
@@ -163,6 +215,20 @@ export class Room extends Phaser.Scene {
       .setDepth(D.shadow)
       .setTint(0x241408)
       .setAlpha(0.35);
+    this.shadowCore = this.add
+      .image(0, 0, 'core')
+      .setDepth(D.shadow)
+      .setTint(0x1a0e05)
+      .setAlpha(0);
+    this.parcelShade = this.add
+      .image(0, 0, 'dot')
+      .setDepth(D.parcel - 0.5)
+      .setVisible(false);
+    this.handleShade = this.add
+      .image(0, 0, 'core')
+      .setDepth(D.net - 0.5)
+      .setTint(0x10302b)
+      .setAlpha(0.3);
     this.parcel = this.add
       .image(0, 0, 'dot')
       .setDepth(D.parcel)
@@ -231,6 +297,41 @@ export class Room extends Phaser.Scene {
     tex.refresh();
   }
 
+  /**
+   * A soft dark silhouette of `src`, for drop shadows. Blurred once by
+   * shrinking and re-enlarging, so it costs nothing per frame.
+   */
+  private silhouette(
+    key: string,
+    src: CanvasImageSource,
+    w: number,
+    h: number,
+    blur: number
+  ): { pad: number } {
+    const pad = Math.ceil(blur * 2);
+    const W = Math.max(2, Math.round(w + pad * 2));
+    const H = Math.max(2, Math.round(h + pad * 2));
+    const tex = this.canvasTexture(key, W, H);
+    if (!tex) return { pad };
+    const f = Math.max(1, blur / 1.5);
+    const small = document.createElement('canvas');
+    small.width = Math.max(2, Math.ceil(W / f));
+    small.height = Math.max(2, Math.ceil(H / f));
+    const sc = small.getContext('2d');
+    const c = tex.getCanvas().getContext('2d');
+    if (!sc || !c) return { pad };
+    sc.drawImage(src, pad / f, pad / f, w / f, h / f);
+    sc.globalCompositeOperation = 'source-in';
+    sc.fillStyle = '#000';
+    sc.fillRect(0, 0, small.width, small.height);
+    c.clearRect(0, 0, W, H);
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(small, 0, 0, W, H);
+    tex.refresh();
+    return { pad };
+  }
+
   // ------------------------------------------------------------- layout
 
   /** Re-measures and repaints everything that depends on size. */
@@ -276,6 +377,7 @@ export class Room extends Phaser.Scene {
   private repaint(): void {
     if (!this.look || !this.sys.isActive()) return;
     const L = this.layout;
+    const r = L.ratio;
     const side = this.look.incoming.vx0 >= 0 ? 'left' : 'right';
     const m = Math.round(PARALLAX * L.ratio);
     const wide = {
@@ -296,6 +398,44 @@ export class Room extends Phaser.Scene {
         this.backdrop = this.add.image(0, 0, 'backdrop').setDepth(D.backdrop);
       this.backdrop.setTexture('backdrop').setOrigin(0, 0).setPosition(-m, 0);
     }
+    // The far landscape behind the empty pane drifts the most.
+    const B = windowBox(L);
+    const mx = Math.round(PARALLAX * r * 1.6);
+    const my = Math.round(4 * r);
+    const view = this.canvasTexture(
+      'view',
+      Math.ceil(B.w + mx * 2),
+      Math.ceil(B.bot - B.top + my * 2)
+    );
+    if (view) {
+      paintView(view.getCanvas(), L, this.look.theme, mx, my);
+      view.refresh();
+      if (!this.view) this.view = this.add.image(0, 0, 'view').setDepth(D.view);
+      this.viewX = B.x0 - mx;
+      this.view
+        .setTexture('view')
+        .setOrigin(0, 0)
+        .setPosition(this.viewX, B.top - my);
+    }
+    // Daylight falling through the panes onto the floor.
+    const box = shaftBox(L);
+    const shafts = this.canvasTexture('shafts', box.w, box.h);
+    if (shafts) {
+      paintShafts(shafts.getCanvas(), L, this.look.theme);
+      shafts.refresh();
+      if (!this.shafts) {
+        this.shafts = this.add
+          .image(0, 0, 'shafts')
+          .setDepth(D.shafts)
+          .setBlendMode(Phaser.BlendModes.ADD);
+      }
+      this.shaftsX = box.x;
+      this.shafts
+        .setTexture('shafts')
+        .setOrigin(0, 0)
+        .setPosition(box.x, box.y);
+    }
+    this.paintVines();
     const glow = this.canvasTexture('glow', Math.round(L.w), Math.round(L.h));
     if (glow) {
       paintGlow(glow.getCanvas(), L, this.look.theme);
@@ -326,6 +466,37 @@ export class Room extends Phaser.Scene {
     this.draw();
   }
 
+  /** Each hanging vine on its own sprite, pivoting at the ceiling beam. */
+  private paintVines(): void {
+    const L = this.layout;
+    vinePieces(L).forEach((p, i) => {
+      const key = `vine-${i}`;
+      const tex = this.canvasTexture(key, p.w, p.h);
+      if (!tex) return;
+      paintVine(tex.getCanvas(), L, p);
+      tex.refresh();
+      let vine = this.vines[i];
+      if (!vine) {
+        vine = {
+          img: this.add.image(0, 0, key).setDepth(D.vines),
+          ax: 0,
+          amp: 0,
+          phase: 0,
+          period: 1,
+        };
+        this.vines[i] = vine;
+      }
+      vine.img
+        .setTexture(key)
+        .setOrigin((p.ax - p.x) / p.w, (p.ay - p.y) / p.h)
+        .setPosition(p.ax, p.ay);
+      vine.ax = p.ax;
+      vine.amp = 0.014 + p.v * 0.004;
+      vine.phase = i * 1.7 + (p.side === 'left' ? 0 : 0.9);
+      vine.period = 4300 + p.v * 650 + (p.side === 'left' ? 0 : 420);
+    });
+  }
+
   private paintParcelTexture(): void {
     if (!this.look) return;
     const tex = this.canvasTexture('parcel', PARCEL_TEX, PARCEL_TEX);
@@ -339,6 +510,19 @@ export class Room extends Phaser.Scene {
     this.parcel?.setTexture('parcel');
     const size = this.layout.len(this.look.radius * 3.3);
     this.parcel?.setDisplaySize(size, size);
+    const { pad } = this.silhouette(
+      'parcel-shade',
+      tex.getCanvas(),
+      size,
+      size,
+      4 * this.layout.ratio
+    );
+    this.parcelShade
+      ?.setTexture('parcel-shade')
+      .setOrigin(0.5, (pad + size * 0.55) / (size + pad * 2))
+      .setScale(1)
+      .setTint(0x10302b)
+      .setAlpha(0.3);
   }
 
   /** Adds earlier stamps to the flying parcel's art. */
@@ -404,11 +588,41 @@ export class Room extends Phaser.Scene {
     const h = (w * 170) / 120;
     const mx = L.x(incoming.x0);
     const my = L.y(incoming.y0);
+    const ox = right ? 1 - 83 / 120 : 83 / 120;
+    const oy = 36 / 170;
+    this.tweens.killTweensOf(this.launcher);
     this.launcher
       .setFlipX(right)
-      .setOrigin(right ? 1 - 83 / 120 : 83 / 120, 36 / 170)
+      .setOrigin(ox, oy)
       .setDisplaySize(w, h)
       .setPosition(mx, my);
+    this.launcherScale = { x: this.launcher.scaleX, y: this.launcher.scaleY };
+    const r = L.ratio;
+    // Thickness: the box's shaded side, set back toward the wall.
+    this.launcherBack
+      ?.setFlipX(right)
+      .setOrigin(ox, oy)
+      .setDisplaySize(w, h)
+      .setPosition(mx + (right ? 5 : -5) * r, my - 4 * r);
+    // A soft shadow on the wall behind it.
+    const src = this.textures
+      .get('mailbox')
+      .getSourceImage() as CanvasImageSource;
+    const shadeKey = 'mailbox-shade';
+    const have = this.textures.exists(shadeKey)
+      ? this.textures.get(shadeKey).getSourceImage()
+      : null;
+    const pad = Math.ceil(7 * r * 2);
+    if (!have || Math.abs(have.width - Math.round(w + pad * 2)) > 1)
+      this.silhouette(shadeKey, src, w, h, 7 * r);
+    this.launcherShade
+      ?.setTexture(shadeKey)
+      .setFlipX(right)
+      .setOrigin((pad + w * ox) / (w + pad * 2), (pad + h * oy) / (h + pad * 2))
+      .setScale(1)
+      .setTint(0x10302b)
+      .setAlpha(0.32)
+      .setPosition(mx + 9 * r, my + 9 * r);
     // A cream pedestal from the mailbox down to the floor.
     const g = this.gfxPipe;
     g.clear();
@@ -418,8 +632,10 @@ export class Room extends Phaser.Scene {
     const top = my + h * (1 - 36 / 170) - 6 * L.ratio;
     const pw = w * 0.42;
     if (top < L.floorY) {
-      g.fillStyle(0x000000, 0.18);
-      g.fillEllipse(bodyCx, L.floorY + 2 * L.ratio, pw * 1.6, 10 * L.ratio);
+      g.fillStyle(0x000000, 0.16);
+      g.fillEllipse(bodyCx, L.floorY + 2 * L.ratio, pw * 2.2, 14 * L.ratio);
+      g.fillStyle(0x1a0e05, 0.35);
+      g.fillEllipse(bodyCx, L.floorY + 1 * L.ratio, pw * 1.5, 6 * L.ratio);
       g.fillStyle(0xd9c29e, 1);
       g.fillRoundedRect(bodyCx - pw / 2, top, pw, L.floorY - top, 6 * L.ratio);
       g.fillStyle(0xfff6e4, 1);
@@ -430,9 +646,25 @@ export class Room extends Phaser.Scene {
         L.floorY - top,
         5 * L.ratio
       );
-      g.fillStyle(0xe5736a, 1);
+      // The far side of the column turns away from the light.
+      g.fillStyle(0xb79a70, 1);
+      g.fillRoundedRect(bodyCx + pw * 0.22, top, pw * 0.28, L.floorY - top, {
+        tl: 0,
+        tr: 6 * L.ratio,
+        bl: 0,
+        br: 6 * L.ratio,
+      });
       const bands = Math.max(1, Math.floor((L.floorY - top) / (40 * L.ratio)));
       for (let i = 1; i <= bands; i += 1) {
+        g.fillStyle(0xa9443c, 1);
+        g.fillRoundedRect(
+          bodyCx - pw / 2 - 2 * L.ratio,
+          top + ((L.floorY - top) * i) / (bands + 1) + 2.5 * L.ratio,
+          pw + 4 * L.ratio,
+          7 * L.ratio,
+          3 * L.ratio
+        );
+        g.fillStyle(0xe5736a, 1);
         g.fillRoundedRect(
           bodyCx - pw / 2 - 2 * L.ratio,
           top + ((L.floorY - top) * i) / (bands + 1),
@@ -460,9 +692,19 @@ export class Room extends Phaser.Scene {
 
   // ------------------------------------------------------------ state in
 
-  setCatcher(c: CatcherView, grabbed = false): void {
-    this.catcher = c;
+  /**
+   * `ease` glides the drawn net to a new spot (taps, keys, returning after a
+   * catch) instead of snapping. Only drawing eases; inputs never do.
+   */
+  setCatcher(c: CatcherView, grabbed = false, ease = false): void {
     this.grabbed = grabbed;
+    if (ease && !this.reducedMotion) {
+      this.catcherTarget = c;
+      this.catcher = { ...this.catcher, tension: c.tension };
+    } else {
+      this.catcher = c;
+      this.catcherTarget = null;
+    }
   }
 
   setCatcherVisible(on: boolean): void {
@@ -496,6 +738,7 @@ export class Room extends Phaser.Scene {
   beginTrail(): void {
     this.trail = [];
     this.trailing = true;
+    this.idle = false;
   }
 
   /** The faint incoming trail: direction, never the landing spot. */
@@ -519,6 +762,7 @@ export class Room extends Phaser.Scene {
     this.resetNet();
     this.clearTrail();
     this.setParcel({ x: this.look.incoming.x0, y: this.look.incoming.y0 });
+    this.idle = true;
   }
 
   // -------------------------------------------------------------- frame
@@ -526,15 +770,67 @@ export class Room extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     this.clock += delta;
     this.tick?.(delta);
+    this.ease(delta);
     this.draw();
+  }
+
+  /** Presentation-only easing: the drawn net, the parallax focus, a lift. */
+  private ease(ms: number): void {
+    const t = this.catcherTarget;
+    if (t) {
+      const a = approach(ms, 45);
+      const x = this.catcher.x + (t.x - this.catcher.x) * a;
+      const y = this.catcher.y + (t.y - this.catcher.y) * a;
+      const done = Math.abs(t.x - x) < 0.0005 && Math.abs(t.y - y) < 0.0005;
+      this.catcher = done ? t : { x, y, tension: t.tension };
+      if (done) this.catcherTarget = null;
+    }
+    const p = this.parcelAt;
+    const goal =
+      this.trailing && p ? this.catcher.x * 0.55 + p.x * 0.45 : this.catcher.x;
+    const clamped = Math.min(0.85, Math.max(0.15, goal));
+    this.focusX = this.reducedMotion
+      ? 0.5
+      : this.focusX + (clamped - this.focusX) * approach(ms, 320);
+    this.grabLift +=
+      ((this.grabbed ? 1 : 0) - this.grabLift) * approach(ms, 70);
   }
 
   private draw(): void {
     const L = this.layout;
     if (!this.look) return;
-    if (this.backdrop && !this.reducedMotion) {
-      const m = PARALLAX * L.ratio;
-      this.backdrop.x = -m - (this.catcher.x - 0.5) * m * 1.4;
+    const r = L.ratio;
+    const still = this.reducedMotion;
+    // Layered parallax: wall, the view through the window, light, vines.
+    const m = PARALLAX * r;
+    const W = -(this.focusX - 0.5) * m * 1.4;
+    if (this.backdrop) this.backdrop.x = -m + W;
+    if (this.view) this.view.x = this.viewX + W * DRIFT.view;
+    if (this.shafts) {
+      const drift = still ? 0 : Math.sin(this.clock / 7000) * 4 * r;
+      this.shafts.x = this.shaftsX + W * DRIFT.shafts + drift;
+      this.shafts.setAlpha(
+        still
+          ? 0.85
+          : 0.8 +
+              Math.sin(this.clock / 2900) * 0.12 +
+              Math.sin(this.clock / 1130) * 0.05
+      );
+    }
+    const wind = this.look.windAx;
+    const bias = -Math.sign(wind) * 0.035;
+    const gust = wind !== 0 ? 1.8 : 1;
+    for (const v of this.vines) {
+      v.img.x = v.ax + W * DRIFT.vines;
+      v.img.rotation = still
+        ? bias
+        : bias +
+          v.amp *
+            gust *
+            Math.sin((this.clock / v.period) * Math.PI * 2 + v.phase);
+    }
+    if (this.launcher && this.launcherBack) {
+      this.launcherBack.setScale(this.launcher.scaleX, this.launcher.scaleY);
     }
     if (this.glow && !this.reducedMotion) {
       this.glow.setAlpha(0.88 + Math.sin(this.clock / 900) * 0.08);
@@ -602,6 +898,7 @@ export class Room extends Phaser.Scene {
     net.clear();
     guide.clear();
     this.handle.setVisible(this.catcherVisible);
+    this.handleShade?.setVisible(false);
     if (!this.catcherVisible) return;
     const c = this.catcher;
     const depth = this.netDepth;
@@ -619,6 +916,36 @@ export class Room extends Phaser.Scene {
       baseBot + 3 * r,
       baseR - baseL + 24 * r,
       12 * r
+    );
+    // Where the plank presses into the rug.
+    g.fillStyle(0x1a0e05, 0.38);
+    g.fillEllipse(
+      (baseL + baseR) / 2,
+      baseBot + 1 * r,
+      baseR - baseL + 4 * r,
+      5 * r
+    );
+    // The plank's top face, seen from just above.
+    const lip = 7 * r;
+    g.fillStyle(0xc88a52, 1);
+    g.fillPoints(
+      vecs([
+        { x: baseL + 1 * r, y: baseTop + 4 * r },
+        { x: baseL + 7 * r, y: baseTop - lip },
+        { x: baseR - 7 * r, y: baseTop - lip },
+        { x: baseR - 1 * r, y: baseTop + 4 * r },
+      ]),
+      true
+    );
+    g.fillStyle(0xf2c48e, 1);
+    g.fillPoints(
+      vecs([
+        { x: baseL + 4 * r, y: baseTop + 2 * r },
+        { x: baseL + 8 * r, y: baseTop - lip + 1.5 * r },
+        { x: baseR - 8 * r, y: baseTop - lip + 1.5 * r },
+        { x: baseR - 4 * r, y: baseTop + 2 * r },
+      ]),
+      true
     );
     g.fillStyle(0xa86a3a, 1);
     g.fillRoundedRect(baseL, baseTop, baseR - baseL, baseBot - baseTop, 6 * r);
@@ -652,6 +979,8 @@ export class Room extends Phaser.Scene {
       g.lineBetween(x0, footY, x1, y1);
       g.lineStyle(beam, 0xe8c48c, 1);
       g.lineBetween(x0, footY, x1, y1);
+      g.lineStyle(beam * 0.34, 0xc99a5e, 1);
+      g.lineBetween(x0 + beam * 0.26, footY, x1 + beam * 0.26, y1);
       g.lineStyle(beam * 0.3, 0xf8e4bd, 1);
       g.lineBetween(x0 - beam * 0.18, footY, x1 - beam * 0.18, y1);
       for (const [jx, jy] of [
@@ -758,8 +1087,15 @@ export class Room extends Phaser.Scene {
     const hy = L.y(c.y - depth - 0.075);
     net.lineStyle(Math.max(3, 4 * r), 0x1d6e64, 1);
     net.lineBetween(hx, L.y(c.y - depth) + thick, hx, hy);
-    const hs = Math.max(32 * r, L.len(0.075)) * (this.grabbed ? 1.15 : 1);
-    this.handle.setPosition(hx, hy).setDisplaySize(hs, hs);
+    // Grabbing lifts the knob: bigger, higher, its shadow further below.
+    const lift = this.grabLift;
+    const hs = Math.max(32 * r, L.len(0.075)) * (1 + 0.15 * lift);
+    this.handle.setPosition(hx, hy - lift * 3 * r).setDisplaySize(hs, hs);
+    this.handleShade
+      ?.setVisible(true)
+      .setPosition(hx + (2 + lift * 3) * r, hy + hs * 0.36 + lift * 7 * r)
+      .setDisplaySize(hs * (0.9 + 0.25 * lift), hs * (0.36 + 0.08 * lift))
+      .setAlpha(this.handle.alpha * (0.34 - 0.14 * lift));
   }
 
   private drawGhost(): void {
@@ -844,17 +1180,36 @@ export class Room extends Phaser.Scene {
     const L = this.layout;
     if (!this.parcel || !this.shadow || !this.look) return;
     const p = this.parcelAt;
-    this.parcel.setVisible(p !== null);
-    this.shadow.setVisible(p !== null);
+    const on = p !== null;
+    this.parcel.setVisible(on);
+    this.shadow.setVisible(on);
+    this.shadowCore?.setVisible(on);
+    this.parcelShade?.setVisible(on);
     if (!p) return;
-    this.parcel.setPosition(L.x(p.x), L.y(p.y)).setRotation(this.parcelSpin);
+    const r = L.ratio;
+    const bob =
+      this.idle && !this.reducedMotion
+        ? Math.sin(this.clock / 480) * 1.5 * r
+        : 0;
+    const px = L.x(p.x);
+    const py = L.y(p.y) + bob;
+    this.parcel.setPosition(px, py).setRotation(this.parcelSpin);
+    this.parcelShade
+      ?.setPosition(px + 3 * r, py + 8 * r)
+      .setRotation(this.parcelSpin);
+    // Contact shadow: broad and faint up high, small and dark near the floor.
     const height = Math.max(0, p.y);
-    const size =
-      L.len(this.look.radius * 3.4) * (1 - Math.min(0.6, height * 0.7));
+    const lift = Math.min(1, height / 0.85);
+    const size = L.len(this.look.radius * 3.8) * (1 - 0.55 * lift);
     this.shadow
-      .setPosition(L.x(p.x), L.floorY + 1 * L.ratio)
-      .setDisplaySize(size, size * 0.28)
-      .setAlpha(0.42 - Math.min(0.3, height * 0.35));
+      .setPosition(px, L.floorY + 2 * r)
+      .setDisplaySize(size * 1.15, size * 0.3)
+      .setAlpha(0.4 - 0.26 * lift);
+    const near = Math.max(0, 1 - height / 0.22);
+    this.shadowCore
+      ?.setPosition(px, L.floorY + 2 * r)
+      .setDisplaySize(size * 0.7, size * 0.14)
+      .setAlpha(0.55 * near);
   }
 
   // ---------------------------------------------------------- previews
@@ -874,6 +1229,20 @@ export class Room extends Phaser.Scene {
     const L = this.layout;
     const r = L.ratio;
     const chosen = launches.find((l) => l.id === selected) ?? null;
+    if (selected !== this.lastArc && !this.reducedMotion) {
+      const targets = [g, this.gfxRing].filter(
+        (t): t is Phaser.GameObjects.Graphics => t !== null
+      );
+      this.tweens.killTweensOf(targets);
+      targets.forEach((t) => t.setAlpha(0.2));
+      this.tweens.add({
+        targets,
+        alpha: 1,
+        duration: 240,
+        ease: 'Sine.easeOut',
+      });
+    }
+    this.lastArc = selected;
     for (const l of launches) {
       if (l === chosen) continue;
       const pts = flightPath(setupFor(l.incoming), 4, 4).map((p) => ({
@@ -1052,6 +1421,7 @@ export class Room extends Phaser.Scene {
   }
 
   clearArcs(): void {
+    this.lastArc = null;
     this.gfxArcs?.clear();
     this.gfxRing?.clear();
     this.setCatcherDim(false);
@@ -1067,19 +1437,32 @@ export class Room extends Phaser.Scene {
     const { x0, y0 } = this.look.incoming;
     if (!this.reducedMotion) {
       this.puffs?.explode(10, L.x(x0), L.y(y0));
-      const sy = this.launcher.scaleY;
+      const launcher = this.launcher;
+      const { x: sx, y: sy } = this.launcherScale;
+      this.tweens.killTweensOf(launcher);
+      launcher.setScale(sx, sy);
       this.tweens.add({
-        targets: this.launcher,
-        scaleY: sy * 0.92,
-        duration: 90,
-        yoyo: true,
+        targets: launcher,
+        scaleX: sx * 1.06,
+        scaleY: sy * 0.86,
+        duration: 80,
         ease: 'Quad.easeOut',
+        onComplete: () => {
+          this.tweens.add({
+            targets: launcher,
+            scaleX: sx,
+            scaleY: sy,
+            duration: 420,
+            ease: 'Back.easeOut',
+          });
+        },
       });
     }
   }
 
   /** The caught parcel hops into the mailbox mouth, ready to go. */
   parcelToMouth(onDone?: () => void): void {
+    this.idle = false;
     const start = this.parcelAt ?? { x: 0.5, y: 0.4 };
     const m = this.mouth;
     const dest = {
@@ -1103,7 +1486,10 @@ export class Room extends Phaser.Scene {
           (1 - t) * this.parcelSpin
         );
       },
-      onComplete: () => onDone?.(),
+      onComplete: () => {
+        this.idle = true;
+        onDone?.();
+      },
     });
   }
 
@@ -1116,6 +1502,7 @@ export class Room extends Phaser.Scene {
     const contact = outcome.contact;
     const d = outcome.diagnostics;
     const reduced = this.reducedMotion;
+    this.idle = false;
     const finish = (): void => onDone();
     const fall = (
       fromX: number,
@@ -1352,6 +1739,7 @@ export class Room extends Phaser.Scene {
     }
     const reduced = this.reducedMotion;
     this.netDepth = 0;
+    this.idle = false;
     if (deliver) {
       const start = this.parcelAt ?? this.mouth;
       this.tweens.addCounter({

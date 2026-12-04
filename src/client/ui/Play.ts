@@ -755,7 +755,8 @@ export class Play {
         y: this.controls.y,
         tension: this.controls.tension,
       },
-      this.grabbing
+      this.grabbing,
+      true
     );
   }
 
