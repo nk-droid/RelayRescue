@@ -491,10 +491,213 @@ h1 {
 .note .icon {
   color: var(--teal-deep);
 }
+/* Motion and depth: one light from the window, soft contact shadows,
+   a recessed scene and a button that sinks into its edge. */
+.scene {
+  box-shadow:
+    0 0 0 4px #f2fbf6,
+    0 2px 0 4px rgba(60, 40, 20, 0.08),
+    0 16px 28px -6px rgba(30, 80, 60, 0.4);
+}
+.scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 3px 8px rgba(10, 40, 35, 0.35),
+    inset 0 -2px 6px rgba(10, 40, 35, 0.18);
+  pointer-events: none;
+}
+.window {
+  box-shadow:
+    0 6px 10px -2px rgba(15, 45, 40, 0.4),
+    inset 0 7px 8px -3px rgba(20, 50, 60, 0.35),
+    inset 4px 0 6px -3px rgba(20, 50, 60, 0.25);
+}
+.beam {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 34%;
+  height: 70%;
+  transform: translateX(-30%) skewX(-16deg);
+  transform-origin: top;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 244, 214, 0) 0%,
+    rgba(255, 244, 214, 0.22) 30%,
+    rgba(255, 244, 214, 0.08) 75%,
+    rgba(255, 244, 214, 0)
+  );
+  mix-blend-mode: screen;
+  animation: beam 7s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes beam {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: translateX(-30%) skewX(-16deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-26%) skewX(-16deg);
+  }
+}
+.contact,
+.flyshadow {
+  position: absolute;
+  z-index: 1;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgba(40, 20, 5, 0.45),
+    rgba(40, 20, 5, 0.18) 60%,
+    transparent
+  );
+  pointer-events: none;
+}
+.c-mail {
+  left: 1%;
+  bottom: 7px;
+  width: 24%;
+  max-width: 100px;
+}
+.c-cradle {
+  left: 50%;
+  bottom: 1px;
+  width: 46%;
+  max-width: 210px;
+  transform: translateX(-30%);
+}
+.flyshadow {
+  left: 46%;
+  bottom: 18px;
+  width: 50px;
+  margin-left: 3px;
+  animation: flyshadow 4.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes flyshadow {
+  0% {
+    transform: translateX(-90px) scale(0.75);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateX(-10px) scale(0.5);
+    opacity: 0.4;
+  }
+  70% {
+    transform: translateX(30px) scale(0.9);
+    opacity: 0.85;
+  }
+  76% {
+    transform: translateX(30px) scale(1.05);
+    opacity: 1;
+  }
+  82%,
+  94% {
+    transform: translateX(30px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(30px) scale(1);
+    opacity: 0;
+  }
+}
+.mailbox {
+  filter: drop-shadow(0 1px 1px rgba(40, 20, 5, 0.35))
+    drop-shadow(5px 6px 6px rgba(15, 45, 40, 0.35));
+}
+.cradle {
+  filter: drop-shadow(0 1px 1px rgba(40, 20, 5, 0.3))
+    drop-shadow(3px 5px 5px rgba(15, 45, 40, 0.3));
+}
+.flyer img {
+  filter: drop-shadow(0 1px 1px rgba(40, 20, 5, 0.3))
+    drop-shadow(3px 8px 6px rgba(15, 45, 40, 0.35));
+}
+.card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 5px 0 rgba(60, 40, 20, 0.12),
+    0 8px 8px -4px rgba(40, 30, 20, 0.14),
+    0 22px 34px -10px rgba(30, 70, 60, 0.36);
+}
+.play {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.1),
+    0 5px 0 var(--green-deep),
+    0 7px 6px -2px rgba(30, 80, 30, 0.3),
+    0 16px 22px -6px rgba(45, 122, 50, 0.45);
+  transition:
+    transform 0.22s cubic-bezier(0.34, 1.45, 0.64, 1),
+    box-shadow 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    filter 0.2s;
+}
+.play:active {
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.4),
+    0 1px 0 var(--green-deep),
+    0 3px 6px rgba(45, 122, 50, 0.3);
+  transition-duration: 0.06s;
+}
+@media (hover: hover) {
+  .play:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.04);
+  }
+  .play:active {
+    transform: translateY(4px);
+    filter: none;
+  }
+}
+.badge,
+.rule,
+.date,
+.tok {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 2px 0 rgba(60, 40, 20, 0.1),
+    0 6px 10px -4px rgba(30, 70, 60, 0.25);
+}
+.tok,
+.badge {
+  animation: chip-in 0.4s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+}
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .flyer {
     animation: none;
     transform: translate(30px, 60px);
+  }
+  .flyshadow {
+    animation: none;
+    transform: translateX(30px);
+  }
+  .beam,
+  .tok,
+  .badge {
+    animation: none;
+  }
+  .play {
+    transition: none;
   }
   .streak {
     display: none;
