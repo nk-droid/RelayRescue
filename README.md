@@ -26,6 +26,7 @@ The day runs on UTC: a new manifest opens at 00:00 UTC (05:30 IST), and new rese
 - Tutorial with a ghost catcher, training parcels, practice on today's parcel and "Try the catch again"
 - Old posts become frozen final reports that never join a live queue
 - Report, delete-my-contribution and delete-all-my-data flows; moderator withdrawal of a whole chain with replacement allowances
+- A picture-first interface: parcel badges with a fragility meter, try pips, a draining reservation ring, a twelve-stamp road to delivery and illustrated how-it-works steps; the full rules live behind Help
 - Full keyboard and touch play, reduced motion, high contrast, 44px targets, mute, and icons plus text on every status
 - Synthesized sound only; no audio files, no external services, no LLM
 
