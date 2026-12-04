@@ -14,7 +14,7 @@ import {
   type Settings,
 } from '../state/settings.ts';
 import { openUrl, toast } from '../platform.ts';
-import { button, h, img, replace } from './dom.ts';
+import { button, h, icon, img, replace } from './dom.ts';
 import { errorCopy } from './errors.ts';
 import { Home } from './Home.ts';
 import { Journey } from './Journey.ts';
@@ -181,10 +181,16 @@ export class App {
     replace(
       this.cover,
       img('/assets/parcel-lost.svg', ''),
-      h('p', { text: copy.title }),
-      h('p', {
-        attrs: { style: 'font-weight:500;max-width:320px' },
-        text: 'Training parcels work offline. The relay will be here when the connection returns.',
+      h('p', { class: 'cover-title', text: copy.title }),
+      h(
+        'p',
+        { class: 'cta-chip' },
+        icon('parcel'),
+        h('span', { text: 'Training works offline' })
+      ),
+      h('span', {
+        class: 'sr-only',
+        text: 'The relay will be here when the connection returns.',
       }),
       h(
         'div',
@@ -192,10 +198,15 @@ export class App {
         button('Try again', 'primary', () => void this.launch('home'), {
           icon: 'refresh',
         }),
-        button('Training parcel', 'secondary', () => {
-          this.ready();
-          void this.startTraining();
-        })
+        button(
+          'Training',
+          'secondary',
+          () => {
+            this.ready();
+            void this.startTraining();
+          },
+          { icon: 'practice', label: 'Try a training parcel' }
+        )
       )
     );
     this.cover.hidden = false;
@@ -263,7 +274,14 @@ export class App {
     if (!b.user.signedIn) {
       openModal(
         'Sign in to join the relay',
+        h(
+          'div',
+          { class: 'chips-row' },
+          h('span', { class: 'kind-chip' }, icon('person'), 'One parcel a day each'),
+          h('span', { class: 'kind-chip' }, icon('practice'), 'Practice is free')
+        ),
         h('p', {
+          class: 'sr-only',
           text: 'The relay needs a Reddit account so each player gets one parcel a day. Practice works without signing in and never becomes an official record.',
         }),
         button(
@@ -273,7 +291,7 @@ export class App {
             document.querySelector<HTMLElement>('.modal .close')?.click();
             void this.startPractice();
           },
-          { class: 'btn-wide' }
+          { class: 'btn-wide', icon: 'practice' }
         )
       );
       return;
@@ -294,26 +312,38 @@ export class App {
     if (!skipTutorialOffer && !local.tutorialDone()) {
       const m = openModal(
         'First time here?',
+        h(
+          'div',
+          { class: 'chips-row' },
+          h('span', { class: 'kind-chip' }, icon('clock'), '10 seconds'),
+          h('span', { class: 'kind-chip' }, icon('shield'), 'Uses no official try')
+        ),
         h('p', {
+          class: 'sr-only',
           text: 'Try a 10-second training catch first. It never uses one of your official tries.',
         }),
         h(
           'div',
           { class: 'row' },
           button(
-            'Training first',
+            'Train first',
             'primary',
             () => {
               m.close();
               void this.startTraining(true);
             },
-            { icon: 'practice' }
+            { icon: 'practice', label: 'Training first' }
           ),
-          button("Skip to today's parcel", 'secondary', () => {
-            m.close();
-            local.setTutorialDone();
-            void this.catchToday(true);
-          })
+          button(
+            'Skip',
+            'secondary',
+            () => {
+              m.close();
+              local.setTutorialDone();
+              void this.catchToday(true);
+            },
+            { icon: 'right', label: "Skip to today's parcel" }
+          )
         )
       );
       return;
@@ -327,7 +357,10 @@ export class App {
       this.ready();
       const code = e instanceof ApiError ? e.code : 'NETWORK';
       const copy = errorCopy(code);
-      openModal(copy.title, h('p', { text: copy.detail }));
+      openModal(
+        copy.title,
+        h('p', { class: 'cta-chip' }, icon(copy.icon), h('span', { text: copy.detail }))
+      );
       await this.showHome();
     }
   }
@@ -373,7 +406,7 @@ export class App {
     const res = b?.personal?.reservation;
     const m = b?.day.manifest;
     if (!m || !res?.incoming) {
-      toast('That parcel is no longer available to replay');
+      toast('Replay unavailable');
       return this.startTraining(false);
     }
     await this.startReplay(

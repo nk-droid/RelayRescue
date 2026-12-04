@@ -936,6 +936,26 @@ button {
   font-weight: 800;
 }
 
+.cover .cover-title {
+  max-width: 320px;
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.modal .cta-chip {
+  justify-self: start;
+  margin: 4px 0;
+  white-space: normal;
+}
+
 .dots::after {
   content: '';
   display: inline-block;
