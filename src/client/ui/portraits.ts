@@ -206,7 +206,8 @@ export const stampGrid = (
         })
       );
       if (s.mine) cell.append(h('span', { class: 'pyou', text: 'You' }));
-      if (n === options.total && options.delivered) cell.classList.add('goal-done');
+      if (n === options.total && options.delivered)
+        cell.classList.add('goal-done');
     } else if (n === options.total) {
       cell.classList.add('goal');
       cell.append(
@@ -222,7 +223,9 @@ export const stampGrid = (
       );
     } else {
       const next = options.open && n === stamps.length + 1;
-      cell.append(emptyStamp(next ? 'Next receiver' : `Safe hand ${n}, not yet`));
+      cell.append(
+        emptyStamp(next ? 'Next receiver' : `Safe hand ${n}, not yet`)
+      );
       if (next) cell.classList.add('next');
       else cell.classList.add('later');
     }

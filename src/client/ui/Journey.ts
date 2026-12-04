@@ -192,7 +192,17 @@ export class Journey {
       h(
         'article',
         { class: 'card journey-card', attrs: { 'aria-live': 'polite' } },
-        h('div', { class: 'jc-top' }, state, h('span', { class: 'kind-chip' }, icon('calendar'), formatShortDay(j.dayKey))),
+        h(
+          'div',
+          { class: 'jc-top' },
+          state,
+          h(
+            'span',
+            { class: 'kind-chip' },
+            icon('calendar'),
+            formatShortDay(j.dayKey)
+          )
+        ),
         h(
           'div',
           { class: 'journey-head' },
@@ -231,7 +241,10 @@ export class Journey {
           },
           icon('refresh'),
           `Updated ${clockTime(j.updatedAt)}`,
-          h('span', { class: 'sr-only', text: '. Checks every 30 seconds while open.' })
+          h('span', {
+            class: 'sr-only',
+            text: '. Checks every 30 seconds while open.',
+          })
         )
       ),
       j.stamps.length

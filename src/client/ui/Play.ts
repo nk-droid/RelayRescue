@@ -494,14 +494,12 @@ export class Play {
   private renderInfo(session: PlaySession, stamps: string[]): void {
     const m = session.kind === 'training' ? null : session.manifest;
     const row = stampRow(
-      stamps
-        .slice(-12)
-        .map((styleId, i) => ({
-          number: i + 1,
-          styleId,
-          mine: false,
-          name: null,
-        })),
+      stamps.slice(-12).map((styleId, i) => ({
+        number: i + 1,
+        styleId,
+        mine: false,
+        name: null,
+      })),
       { next: false }
     );
     const seed =
@@ -524,14 +522,29 @@ export class Play {
       m ? h('b', { class: 'side-title', text: m.title }) : null,
       m ? parcelBadge(m.material) : null,
       m
-        ? h('p', { class: 'rule-chip' }, icon('ribbon'), h('span', { text: m.rule }))
+        ? h(
+            'p',
+            { class: 'rule-chip' },
+            icon('ribbon'),
+            h('span', { text: m.rule })
+          )
         : null,
       h('p', { class: 'eyebrow', text: 'Keys' }),
       h(
         'ul',
         { class: 'keys' },
-        h('li', { label: 'Drag the round handle to place the net' }, h('kbd', { text: 'Drag' }), icon('move')),
-        h('li', { label: 'Arrow keys move the net' }, h('kbd', { text: '← → ↑ ↓' }), icon('move')),
+        h(
+          'li',
+          { label: 'Drag the round handle to place the net' },
+          h('kbd', { text: 'Drag' }),
+          icon('move')
+        ),
+        h(
+          'li',
+          { label: 'Arrow keys move the net' },
+          h('kbd', { text: '← → ↑ ↓' }),
+          icon('move')
+        ),
         h(
           'li',
           { label: 'Bracket keys: softer, firmer' },
@@ -540,7 +553,12 @@ export class Play {
           h('kbd', { text: ']' }),
           icon('netFirm')
         ),
-        h('li', { label: 'Space: Ready' }, h('kbd', { text: 'Space' }), icon('target'))
+        h(
+          'li',
+          { label: 'Space: Ready' },
+          h('kbd', { text: 'Space' }),
+          icon('target')
+        )
       )
     );
   }
@@ -1113,10 +1131,15 @@ export class Play {
                 () => this.hooks.onCatchToday(),
                 { icon: 'parcel' }
               ),
-              button('Train again', 'secondary', () => this.hooks.onTraining(), {
-                icon: 'practice',
-                label: 'Another training parcel',
-              })
+              button(
+                'Train again',
+                'secondary',
+                () => this.hooks.onTraining(),
+                {
+                  icon: 'practice',
+                  label: 'Another training parcel',
+                }
+              )
             )
           : this.retryRow()
       );
@@ -1146,9 +1169,17 @@ export class Play {
           h(
             'div',
             { class: 'saved-tx' },
-            this.kindChip(`Try ${receipt.attemptNumber} of 3 · verified`, 'check'),
+            this.kindChip(
+              `Try ${receipt.attemptNumber} of 3 · verified`,
+              'check'
+            ),
             // RR-GAME-007: the staged catch is not a stamp until Send.
-            h('h2', {}, 'Catch saved.', h('span', { class: 'sr-only', text: ' Choose its next launch.' })),
+            h(
+              'h2',
+              {},
+              'Catch saved.',
+              h('span', { class: 'sr-only', text: ' Choose its next launch.' })
+            ),
             h(
               'span',
               { class: 'unstamped' },
@@ -1175,8 +1206,16 @@ export class Play {
           'div',
           { class: 'sheet-tries', role: 'status' },
           tryPips(0, 3, 'No tries left'),
-          h('span', { class: 'sr-only', text: 'That was your last official try. The parcel goes back to the queue; practice is open.' }),
-          h('span', { class: 'kind-chip', attrs: { 'aria-hidden': 'true' } }, icon('refresh'), 'Back in the queue')
+          h('span', {
+            class: 'sr-only',
+            text: 'That was your last official try. The parcel goes back to the queue; practice is open.',
+          }),
+          h(
+            'span',
+            { class: 'kind-chip', attrs: { 'aria-hidden': 'true' } },
+            icon('refresh'),
+            'Back in the queue'
+          )
         ),
         this.practiceRow()
       );
@@ -1464,7 +1503,10 @@ export class Play {
         h(
           'div',
           { class: 'verdict-tx' },
-          h('h2', { class: 'dots', text: 'Checking whether your parcel was sent' }),
+          h('h2', {
+            class: 'dots',
+            text: 'Checking whether your parcel was sent',
+          }),
           h(
             'span',
             { class: 'kind-chip', attrs: { 'aria-hidden': 'true' } },
@@ -1668,7 +1710,9 @@ export class Play {
           'div',
           { class: 'verdict-tx' },
           h('h2', { text: 'A try was left in flight' }),
-          h('p', { text: 'Abandoning it uses one try. The parcel stays yours.' }),
+          h('p', {
+            text: 'Abandoning it uses one try. The parcel stays yours.',
+          }),
           h('p', {
             class: 'sr-only',
             text: 'Its inputs were not kept on this device, so it cannot be finished.',

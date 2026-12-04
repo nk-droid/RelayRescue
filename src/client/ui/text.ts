@@ -157,7 +157,9 @@ export const receiverCopy = (
     case 'UNAVAILABLE':
       return copy(
         'This journey is unavailable',
-        mine ? `Historical hand #${mine}; journey withdrawn` : 'It was withdrawn',
+        mine
+          ? `Historical hand #${mine}; journey withdrawn`
+          : 'It was withdrawn',
         'lock',
         'bad'
       );

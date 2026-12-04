@@ -277,8 +277,18 @@ export class App {
         h(
           'div',
           { class: 'chips-row' },
-          h('span', { class: 'kind-chip' }, icon('person'), 'One parcel a day each'),
-          h('span', { class: 'kind-chip' }, icon('practice'), 'Practice is free')
+          h(
+            'span',
+            { class: 'kind-chip' },
+            icon('person'),
+            'One parcel a day each'
+          ),
+          h(
+            'span',
+            { class: 'kind-chip' },
+            icon('practice'),
+            'Practice is free'
+          )
         ),
         h('p', {
           class: 'sr-only',
@@ -316,7 +326,12 @@ export class App {
           'div',
           { class: 'chips-row' },
           h('span', { class: 'kind-chip' }, icon('clock'), '10 seconds'),
-          h('span', { class: 'kind-chip' }, icon('shield'), 'Uses no official try')
+          h(
+            'span',
+            { class: 'kind-chip' },
+            icon('shield'),
+            'Uses no official try'
+          )
         ),
         h('p', {
           class: 'sr-only',
@@ -359,7 +374,12 @@ export class App {
       const copy = errorCopy(code);
       openModal(
         copy.title,
-        h('p', { class: 'cta-chip' }, icon(copy.icon), h('span', { text: copy.detail }))
+        h(
+          'p',
+          { class: 'cta-chip' },
+          icon(copy.icon),
+          h('span', { text: copy.detail })
+        )
       );
       await this.showHome();
     }
