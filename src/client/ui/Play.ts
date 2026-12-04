@@ -1642,6 +1642,7 @@ export class Play {
     message?: string
   ): void {
     this.phase = 'ended';
+    this.hint.textContent = '';
     if (this.session?.kind === 'official') {
       this.meta.hidden = true;
       this.titleS.textContent = 'Turn ended · practice open';
@@ -1764,6 +1765,7 @@ export class Play {
       return this.showEnded('DAY', copy.detail);
     }
     this.phase = this.phase === 'starting' ? 'preflight' : this.phase;
+    this.hint.textContent = '';
     this.openSheet(
       h(
         'div',
