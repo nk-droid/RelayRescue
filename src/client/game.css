@@ -109,9 +109,12 @@ button {
 }
 
 .sr-only {
-  position: absolute;
+  /* Cards lift their children with position: relative; stay out of flow. */
+  position: absolute !important;
   width: 1px;
   height: 1px;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
@@ -2656,6 +2659,35 @@ kbd {
   color: var(--teal-deep);
 }
 
+/* Twelve little stamps on the road to delivery. */
+.stamptrack {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 3px;
+  max-width: 420px;
+}
+
+.stamptrack i {
+  display: grid;
+  place-items: center;
+  color: #b9bdc2;
+}
+
+.stamptrack i.on {
+  color: var(--teal);
+}
+
+.stamptrack .icon {
+  width: 100%;
+  height: auto;
+  max-width: 26px;
+}
+
+.stamptrack .st-goal {
+  color: var(--yellow-deep);
+  animation: pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) 0.2s both;
+}
+
 /* ------------------------------------------------------------ home kit */
 
 .card-head {
@@ -2681,21 +2713,21 @@ kbd {
 }
 
 .parcel-card .hero {
-  grid-template-columns: 124px 1fr;
+  grid-template-columns: 112px minmax(0, 1fr);
   gap: 14px;
-  align-items: start;
+  align-items: center;
 }
 
 .parcel-card .hero-art {
-  width: 124px;
-  height: 124px;
+  width: 112px;
+  height: 112px;
 }
 
 .parcel-card .hero-art .parcel {
-  left: 46px;
-  top: 12px;
-  width: 52px;
-  height: 52px;
+  left: 42px;
+  top: 10px;
+  width: 48px;
+  height: 48px;
 }
 
 .parcel-card .hero > .icon-btn.info {
@@ -2707,18 +2739,20 @@ kbd {
 .hero-tx {
   display: grid;
   gap: 8px;
-  padding-right: 34px;
+  padding-right: 40px;
 }
 
 .hero-tx .title {
   margin: 0;
-  font-size: 23px;
+  font-size: 24px;
 }
 
 .badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .chip.wind {
@@ -2739,12 +2773,13 @@ kbd {
 }
 
 .rule-chip {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin: 12px 0 0;
-  padding: 7px 14px 7px 10px;
-  border-radius: 14px;
+  min-height: 36px;
+  margin: 0;
+  padding: 5px 14px 5px 10px;
+  border-radius: 999px;
   background: #d4efe8;
   color: var(--teal-deep);
   font-weight: 800;

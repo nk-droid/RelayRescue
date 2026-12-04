@@ -271,34 +271,29 @@ export class Home {
           'div',
           { class: 'hero-tx' },
           h('h1', { class: 'title', text: m.title }),
-          h('p', { class: 'sr-only', text: m.hook }),
-          h(
-            'div',
-            { class: 'badges' },
-            parcelBadge(m.material),
-            m.windAx !== 0
-              ? h(
-                  'span',
-                  {
-                    class: 'chip wind',
-                    label: m.windAx > 0 ? 'Wind to the right' : 'Wind to the left',
-                  },
-                  icon('wind'),
-                  h('b', {
-                    text: m.windAx > 0 ? '→' : '←',
-                    attrs: { 'aria-hidden': 'true' },
-                  })
-                )
-              : null
-          )
+          h('p', { class: 'sr-only', text: m.hook })
         ),
         iconButton('help', 'How to play', () => this.hooks.onHowTo(), 'info')
       ),
       h(
-        'p',
-        { class: 'rule-chip' },
-        icon('ribbon'),
-        h('span', { text: m.rule })
+        'div',
+        { class: 'badges' },
+        parcelBadge(m.material),
+        m.windAx !== 0
+          ? h(
+              'span',
+              {
+                class: 'chip wind',
+                label: m.windAx > 0 ? 'Wind to the right' : 'Wind to the left',
+              },
+              icon('wind'),
+              h('b', {
+                text: m.windAx > 0 ? '→' : '←',
+                attrs: { 'aria-hidden': 'true' },
+              })
+            )
+          : null,
+        h('span', { class: 'rule-chip' }, icon('ribbon'), h('span', { text: m.rule }))
       ),
       h(
         'div',
