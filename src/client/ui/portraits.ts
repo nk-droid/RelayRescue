@@ -178,3 +178,55 @@ export const stampRow = (
   }
   return row;
 };
+
+/**
+ * All twelve slots on the road to delivery: caught stamps, the next empty
+ * slot, the remaining blanks, and the destination star at slot twelve.
+ */
+export const stampGrid = (
+  stamps: {
+    number: number;
+    styleId: string;
+    mine: boolean;
+    name: string | null;
+  }[],
+  options: { total: number; open: boolean; delivered: boolean }
+): HTMLElement => {
+  const grid = h('div', { class: 'stamp-grid', role: 'list' });
+  const byNumber = new Map(stamps.map((s) => [s.number, s]));
+  for (let n = 1; n <= options.total; n += 1) {
+    const s = byNumber.get(n);
+    const cell = h('span', { class: 'gcell', role: 'listitem' });
+    if (s) {
+      cell.append(
+        portraitStamp(s.number, s.styleId, {
+          check: true,
+          mine: s.mine,
+          label: `Safe hand ${s.number}${s.mine ? ', you' : ''}${s.name ? `, ${s.name}` : ''}, verified`,
+        })
+      );
+      if (s.mine) cell.append(h('span', { class: 'pyou', text: 'You' }));
+      if (n === options.total && options.delivered) cell.classList.add('goal-done');
+    } else if (n === options.total) {
+      cell.classList.add('goal');
+      cell.append(
+        h(
+          'span',
+          {
+            class: 'pstamp goal',
+            role: 'img',
+            label: `Safe hand ${n} delivers the parcel`,
+          },
+          h('b', { text: String(n) })
+        )
+      );
+    } else {
+      const next = options.open && n === stamps.length + 1;
+      cell.append(emptyStamp(next ? 'Next receiver' : `Safe hand ${n}, not yet`));
+      if (next) cell.classList.add('next');
+      else cell.classList.add('later');
+    }
+    grid.append(cell);
+  }
+  return grid;
+};

@@ -3,8 +3,9 @@ import type { JourneyView } from '../../shared/api.ts';
 import { formatShortDay } from '../../shared/dates.ts';
 import { api, ApiError, track } from '../api.ts';
 import { local } from '../state/local.ts';
-import { stampRow } from './portraits.ts';
-import { button, h, iconButton, pill, replace, tab } from './dom.ts';
+import { stampGrid } from './portraits.ts';
+import { button, h, icon, iconButton, pill, replace } from './dom.ts';
+import { ribbon } from './kit.ts';
 import { errorCopy } from './errors.ts';
 import { clockTime, receiverCopy } from './text.ts';
 
@@ -64,7 +65,7 @@ export class Journey {
     this.root.hidden = false;
     replace(
       this.body,
-      h('p', { class: 'cta-note dots', text: 'Reading the route' })
+      h('p', { class: 'cta-chip dots' }, icon('route'), 'Reading the route')
     );
     await this.load();
     this.schedule();
@@ -117,7 +118,7 @@ export class Journey {
         this.body,
         h(
           'div',
-          { class: 'card' },
+          { class: 'card center' },
           h('img', {
             attrs: {
               src: '/assets/parcel-lost.svg',
@@ -130,6 +131,7 @@ export class Journey {
         ),
         button('Try a training parcel', 'primary', () => this.onPractice(), {
           class: 'btn-wide btn-big',
+          icon: 'parcel',
         })
       );
     }
@@ -146,13 +148,24 @@ export class Journey {
       ? pill(
           copy.title,
           copy.tone === 'ok' ? 'green' : copy.tone === 'bad' ? 'red' : 'cream',
-          copy.tone === 'ok'
-            ? 'check'
-            : copy.icon === 'clock'
-              ? 'hourglass'
-              : copy.icon
+          copy.tone === 'ok' ? 'check' : copy.icon
         )
       : null;
+    const state = withdrawn
+      ? ribbon('Withdrawn', 'lock')
+      : j.state === 'DELIVERED'
+        ? ribbon('Delivered', 'star', 'gold')
+        : j.state === 'DAY_CLOSED'
+          ? ribbon('Route closed', 'calendar', 'teal')
+          : ribbon('In transit', 'route', 'green');
+    const label = (s: JourneyView['stamps'][number]): string =>
+      s.mine
+        ? 'You'
+        : s.name
+          ? s.name
+          : s.number === 1 && j.seeded
+            ? 'First catch'
+            : 'Anonymous';
     const timeline = h(
       'ol',
       { class: 'timeline' },
@@ -162,15 +175,14 @@ export class Journey {
         .map((s) =>
           h(
             'li',
-            { class: s.mine ? 'mine' : '' },
+            {
+              class: s.mine ? 'mine' : '',
+              label: s.mine
+                ? `Safe hand ${s.number}: you caught it and sent it on, ${clockTime(s.committedAt)}`
+                : `Safe hand ${s.number}: ${label(s)}, ${clockTime(s.committedAt)}`,
+            },
             h('b', { text: String(s.number) }),
-            h('span', {
-              text: s.mine
-                ? 'You caught it and sent it on'
-                : s.number === 1
-                  ? 'Caught from the first parcel on this route'
-                  : `Safe hand #${s.number}${s.name ? ` · ${s.name}` : ''}`,
-            }),
+            h('span', { text: label(s) }),
             h('time', { text: clockTime(s.committedAt) })
           )
         )
@@ -180,7 +192,7 @@ export class Journey {
       h(
         'article',
         { class: 'card journey-card', attrs: { 'aria-live': 'polite' } },
-        tab(4),
+        h('div', { class: 'jc-top' }, state, h('span', { class: 'kind-chip' }, icon('calendar'), formatShortDay(j.dayKey))),
         h(
           'div',
           { class: 'journey-head' },
@@ -193,34 +205,34 @@ export class Journey {
               ? 'Journey withdrawn'
               : j.state === 'DELIVERED'
                 ? 'Delivered!'
-                : 'Parcel route',
+                : `${j.historicalHopCount} of ${HOPS_TO_DELIVER} safe hands`,
           }),
-          h('p', {
-            text: withdrawn
-              ? `Historical length ${j.historicalHopCount}; ${j.eligibleHopCount} still counted`
-              : `${formatShortDay(j.dayKey)} · ${j.historicalHopCount} of ${HOPS_TO_DELIVER} safe hands`,
-          })
+          withdrawn
+            ? h('p', {
+                text: `Historical length ${j.historicalHopCount}; ${j.eligibleHopCount} still counted`,
+              })
+            : null
         ),
         withdrawn
           ? null
-          : h(
-              'div',
-              { class: 'journey-pills' },
-              pill(
-                `${j.historicalHopCount} safe ${j.historicalHopCount === 1 ? 'catch' : 'catches'}`,
-                'green',
-                'check'
-              )
-            ),
-        withdrawn
-          ? null
-          : stampRow(j.stamps, { next: open, max: HOPS_TO_DELIVER }),
+          : stampGrid(j.stamps, {
+              total: HOPS_TO_DELIVER,
+              open,
+              delivered: j.state === 'DELIVERED',
+            }),
         statusPill ? h('div', { class: 'journey-pills' }, statusPill) : null,
         copy ? h('p', { class: 'lede center', text: copy.detail }) : null,
-        h('p', {
-          class: 'updated center',
-          text: `Updated ${clockTime(j.updatedAt)} · checks every 30 seconds while open`,
-        })
+        copy ? h('p', { class: 'sr-only', text: copy.spoken }) : null,
+        h(
+          'p',
+          {
+            class: 'updated center',
+            title: 'Checks every 30 seconds while open',
+          },
+          icon('refresh'),
+          `Updated ${clockTime(j.updatedAt)}`,
+          h('span', { class: 'sr-only', text: '. Checks every 30 seconds while open.' })
+        )
       ),
       j.stamps.length
         ? h(
@@ -232,10 +244,11 @@ export class Journey {
         : null,
       h(
         'div',
-        { class: 'row' },
+        { class: 'row compact' },
         button('Back', 'secondary', () => this.back(), { icon: 'back' }),
         button('Report', 'ghost', () => this.onReport(j.chainId), {
           icon: 'flag',
+          label: 'Report this journey',
         })
       )
     );
