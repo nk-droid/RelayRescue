@@ -1465,11 +1465,26 @@ export class Play {
     this.phase = 'checking';
     const pending = local.pendingSend();
     this.openSheet(
-      h('p', { class: 'eyebrow', text: 'Network trouble' }),
-      h('h2', { class: 'dots', text: 'Checking whether your parcel was sent' }),
-      h('p', {
-        text: 'Your send is saved on this device. Checking again uses the same request, so it can never stamp twice.',
-      }),
+      h(
+        'div',
+        { class: 'verdict' },
+        h('div', { class: 'verdict-icon wait' }, icon('hourglass')),
+        h(
+          'div',
+          { class: 'verdict-tx' },
+          h('h2', { class: 'dots', text: 'Checking whether your parcel was sent' }),
+          h(
+            'span',
+            { class: 'kind-chip', attrs: { 'aria-hidden': 'true' } },
+            icon('shield'),
+            'Saved here · never stamps twice'
+          ),
+          h('p', {
+            class: 'sr-only',
+            text: 'Your send is saved on this device. Checking again uses the same request, so it can never stamp twice.',
+          })
+        )
+      ),
       button(
         'Retry status check',
         'primary',
@@ -1580,7 +1595,7 @@ export class Play {
     this.phase = 'ended';
     if (this.session?.kind === 'official') {
       this.meta.hidden = true;
-      this.titleS.textContent = 'Official turn ended · practice is open';
+      this.titleS.textContent = 'Turn ended · practice open';
     }
     if (this.room) this.room.tick = null;
     const title =
@@ -1598,16 +1613,24 @@ export class Play {
         h(
           'div',
           { class: 'verdict-icon fail' },
-          icon(reason === 'WITHDRAWN' ? 'lock' : 'clock')
+          icon(
+            reason === 'WITHDRAWN'
+              ? 'lock'
+              : reason === 'ATTEMPTS'
+                ? 'practice'
+                : reason === 'DAY'
+                  ? 'calendar'
+                  : 'clock'
+          )
         ),
         h(
           'div',
-          {},
+          { class: 'verdict-tx' },
           h('h2', { text: title }),
           h('p', {
             text:
               message ??
-              'This catch is practice now. The parcel may already belong to someone else.',
+              'This catch is practice now. The parcel may be someone else’s.',
           })
         )
       ),
@@ -1615,10 +1638,13 @@ export class Play {
         ? h(
             'div',
             { class: 'row' },
-            button('Try a training parcel', 'primary', () =>
-              this.hooks.onTraining()
+            button(
+              'Try a training parcel',
+              'primary',
+              () => this.hooks.onTraining(),
+              { icon: 'parcel' }
             ),
-            button('Home', 'secondary', () => this.exit())
+            button('Home', 'secondary', () => this.exit(), { icon: 'back' })
           )
         : this.practiceRow()
     );
@@ -1631,10 +1657,22 @@ export class Play {
     if (!r || !a) return;
     this.phase = 'result';
     this.openSheet(
-      h('h2', { text: 'A try was left in flight' }),
-      h('p', {
-        text: 'Its inputs were not kept on this device, so it cannot be finished. Abandoning it counts as one used try; the parcel stays yours.',
-      }),
+      h(
+        'div',
+        { class: 'verdict' },
+        h('div', { class: 'verdict-icon wait' }, icon('hourglass')),
+        h(
+          'div',
+          { class: 'verdict-tx' },
+          h('h2', { text: 'A try was left in flight' }),
+          h('p', { text: 'Abandoning it uses one try. The parcel stays yours.' }),
+          h('p', {
+            class: 'sr-only',
+            text: 'Its inputs were not kept on this device, so it cannot be finished.',
+          })
+        )
+      ),
+      tryPips(r.attemptsLeft),
       button(
         'Abandon that try',
         'primary',
@@ -1676,8 +1714,17 @@ export class Play {
     }
     this.phase = this.phase === 'starting' ? 'preflight' : this.phase;
     this.openSheet(
-      h('h2', { text: copy.title }),
-      h('p', { text: copy.detail }),
+      h(
+        'div',
+        { class: 'verdict' },
+        h('div', { class: 'verdict-icon wait' }, icon(copy.icon)),
+        h(
+          'div',
+          { class: 'verdict-tx' },
+          h('h2', { text: copy.title }),
+          h('p', { text: copy.detail })
+        )
+      ),
       button(
         'OK',
         'primary',

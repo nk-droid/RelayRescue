@@ -1533,6 +1533,15 @@ button {
   background: linear-gradient(180deg, #ef8a80, var(--felt-2));
 }
 
+.verdict-icon.wait {
+  background: linear-gradient(180deg, #fff2bd, var(--yellow));
+  color: #6e4f05;
+}
+
+.verdict-tx p {
+  font-size: 15px;
+}
+
 .hint-chip {
   justify-self: start;
   display: inline-flex;
