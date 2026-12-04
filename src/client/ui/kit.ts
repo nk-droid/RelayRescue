@@ -68,7 +68,11 @@ export const parcelBadge = (m: Material, cls = ''): HTMLElement => {
 };
 
 /** Try pips: gold for each try left, hollow rings for used ones. */
-export const tryPips = (left: number, total = 3, word = true): HTMLElement =>
+export const tryPips = (
+  left: number,
+  total = 3,
+  word: string | boolean = true
+): HTMLElement =>
   h(
     'span',
     {
@@ -83,7 +87,14 @@ export const tryPips = (left: number, total = 3, word = true): HTMLElement =>
         h('span', { class: `pip ${i < total - left ? 'used' : ''}`.trim() })
       )
     ),
-    word ? h('b', { text: `${left} ${left === 1 ? 'try' : 'tries'}` }) : null
+    word === false
+      ? null
+      : h('b', {
+          text:
+            typeof word === 'string'
+              ? word
+              : `${left} ${left === 1 ? 'try' : 'tries'}`,
+        })
   );
 
 /** A countdown ring that drains as the reservation runs down. */

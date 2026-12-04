@@ -28,7 +28,8 @@ import type { BoardHost } from '../board/host.ts';
 import { local } from '../state/local.ts';
 import { reducedMotion } from '../state/settings.ts';
 import { scoreRing } from './art.ts';
-import { LeaseRing, parcelBadge } from './kit.ts';
+import { LeaseRing, parcelBadge, tryPips } from './kit.ts';
+import type { IconName } from './icons.ts';
 import { stampRow } from './portraits.ts';
 import {
   button,
@@ -96,6 +97,15 @@ type Phase =
   | 'ended';
 
 const HANDLE_DROP = 0.075;
+
+/** The hint chip's glyph for each failure cause. */
+const HINT_ICON: Record<CatchResult, IconName> = {
+  SAFE: 'check',
+  MISS: 'move',
+  SIDE_ESCAPE: 'target',
+  BOTTOM_OUT: 'up',
+  SHOCK: 'netSoft',
+};
 const KEY_STEP = 0.01;
 
 export const setupFrom = (
@@ -965,27 +975,56 @@ export class Play {
         { class: `verdict-icon ${result === 'SAFE' ? 'safe' : 'fail'}` },
         icon(v.icon)
       ),
-      h('div', {}, h('h2', { text: v.title }), h('p', { text: v.detail }))
+      h(
+        'div',
+        { class: 'verdict-tx' },
+        h('h2', { text: v.title }),
+        h('p', { class: 'sr-only', text: v.detail }),
+        v.hint
+          ? h(
+              'span',
+              { class: 'hint-chip' },
+              icon(
+                result === 'MISS'
+                  ? missSide === 'right'
+                    ? 'right'
+                    : 'left'
+                  : HINT_ICON[result]
+              ),
+              v.hint
+            )
+          : null
+      )
     );
+  }
+
+  /** A small chip naming the kind of catch: Practice, Training, Try 2 of 3. */
+  private kindChip(text: string, glyph: IconName = 'practice'): HTMLElement {
+    return h('span', { class: 'kind-chip' }, icon(glyph), text);
   }
 
   private breakdown(): HTMLElement | null {
     const o = this.localOutcome;
     if (!o?.contact || !o.diagnostics) return null;
     const c = clearances(o.contact, o.diagnostics);
-    const bar = (label: string, v: number) =>
+    const bar = (glyph: IconName, label: string, v: number) =>
       h(
         'div',
         { class: 'bar' },
-        h('span', { text: `${label} · ${Math.round(clamp(v, 0, 1) * 100)}%` }),
+        h(
+          'span',
+          {},
+          icon(glyph),
+          `${label} · ${Math.round(clamp(v, 0, 1) * 100)}%`
+        ),
         h('i', { attrs: { style: `--v:${Math.round(clamp(v, 0, 1) * 100)}%` } })
       );
     return h(
       'div',
       { class: 'bars' },
-      bar('Gentle stop', c.shock),
-      bar('Room to spare', c.depth),
-      bar('Centred', c.side)
+      bar('netSoft', 'Gentle stop', c.shock),
+      bar('bottom', 'Room to spare', c.depth),
+      bar('target', 'Centred', c.side)
     );
   }
 
@@ -1002,7 +1041,7 @@ export class Play {
         },
         { icon: 'refresh' }
       ),
-      button('Done', 'secondary', () => this.exit())
+      button('Done', 'secondary', () => this.exit(), { icon: 'back' })
     );
   }
 
@@ -1045,18 +1084,25 @@ export class Play {
         best = local.practiceBest(s.challengeId);
         local.setPracticeBest(s.challengeId, o.careScore);
       }
+      const top = best !== null ? Math.max(best, o.careScore) : null;
       this.openSheet(
-        h('p', {
-          class: 'eyebrow',
-          text: s?.kind === 'training' ? 'Training catch' : 'Practice catch',
-        }),
+        h(
+          'div',
+          { class: 'sheet-head' },
+          this.kindChip(s?.kind === 'training' ? 'Training' : 'Practice'),
+          top !== null
+            ? h(
+                'span',
+                {
+                  class: 'kind-chip best',
+                  label: `Your best on this parcel: ${top}`,
+                },
+                icon('star'),
+                `Best ${top}`
+              )
+            : null
+        ),
         h('div', { class: 'score' }, scoreRing(o.careScore), this.breakdown()),
-        h('p', {
-          text:
-            best !== null
-              ? `Your best on this parcel: ${Math.max(best, o.careScore)}.`
-              : 'Soft enough to stop it gently, firm enough to stop it in time.',
-        }),
         s?.kind === 'training' && s.tutorial
           ? h(
               'div',
@@ -1067,22 +1113,22 @@ export class Play {
                 () => this.hooks.onCatchToday(),
                 { icon: 'parcel' }
               ),
-              button('Another training parcel', 'secondary', () =>
-                this.hooks.onTraining()
-              )
+              button('Train again', 'secondary', () => this.hooks.onTraining(), {
+                icon: 'practice',
+                label: 'Another training parcel',
+              })
             )
           : this.retryRow()
       );
       return;
     }
-    const v = verdictFor(o.result, o.missSide, o.contact !== null);
     this.openSheet(
-      h('p', {
-        class: 'eyebrow',
-        text: s?.kind === 'training' ? 'Training catch' : 'Practice catch',
-      }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        this.kindChip(s?.kind === 'training' ? 'Training' : 'Practice')
+      ),
       this.verdictBlock(o.result, o.missSide),
-      v.hint ? h('span', { class: 'hint-chip' }, icon('help'), v.hint) : null,
       this.retryRow()
     );
   }
@@ -1099,16 +1145,16 @@ export class Play {
           scoreRing(receipt.careScore),
           h(
             'div',
-            {},
-            h('p', {
-              class: 'eyebrow',
-              text: `Try ${receipt.attemptNumber} of 3 · verified`,
-            }),
-            h('h2', { text: 'Catch saved. Choose its next launch.' }),
-            h('p', {
-              class: 'small',
-              text: 'It becomes a community stamp only when you send it.',
-            })
+            { class: 'saved-tx' },
+            this.kindChip(`Try ${receipt.attemptNumber} of 3 · verified`, 'check'),
+            // RR-GAME-007: the staged catch is not a stamp until Send.
+            h('h2', {}, 'Catch saved.', h('span', { class: 'sr-only', text: ' Choose its next launch.' })),
+            h(
+              'span',
+              { class: 'unstamped' },
+              icon('stampEmpty'),
+              'Stamped only when sent'
+            )
           )
         ),
         button('Choose its next launch', 'primary', () => this.showOutgoing(), {
@@ -1118,23 +1164,20 @@ export class Play {
       );
       return;
     }
-    const v = verdictFor(
-      receipt.result,
-      receipt.missSide,
-      this.localOutcome?.contact != null
-    );
     const left = r?.attemptsLeft ?? 0;
     if (left <= 0 || r?.status === 'FAILED') {
       this.phase = 'ended';
       this.meta.hidden = true;
-      this.titleS.textContent = 'All three tries used · practice is open';
+      this.titleS.textContent = 'No tries left · practice open';
       this.openSheet(
         this.verdictBlock(receipt.result, receipt.missSide),
-        v.hint ? h('span', { class: 'hint-chip' }, icon('help'), v.hint) : null,
-        h('h2', { text: 'That was your last official try' }),
-        h('p', {
-          text: 'The parcel goes back to the queue for the next player. You can keep practising on it.',
-        }),
+        h(
+          'div',
+          { class: 'sheet-tries', role: 'status' },
+          tryPips(0, 3, 'No tries left'),
+          h('span', { class: 'sr-only', text: 'That was your last official try. The parcel goes back to the queue; practice is open.' }),
+          h('span', { class: 'kind-chip', attrs: { 'aria-hidden': 'true' } }, icon('refresh'), 'Back in the queue')
+        ),
         this.practiceRow()
       );
       sfx.fail();
@@ -1142,15 +1185,23 @@ export class Play {
     }
     this.phase = 'result';
     this.openSheet(
-      h('p', {
-        class: 'eyebrow',
-        text: `Try ${receipt.attemptNumber} of 3 · verified`,
-      }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        this.kindChip(`Try ${receipt.attemptNumber} of 3 · verified`, 'check')
+      ),
       this.verdictBlock(receipt.result, receipt.missSide),
-      v.hint ? h('span', { class: 'hint-chip' }, icon('help'), v.hint) : null,
-      h('p', {
-        text: `${plural(left, 'try', 'tries')} left on this same parcel.`,
-      }),
+      h(
+        'div',
+        { class: 'sheet-tries' },
+        tryPips(left, 3, `${left} left`),
+        h(
+          'span',
+          { class: 'kind-chip', label: 'Same parcel' },
+          icon('parcel'),
+          'Same parcel'
+        )
+      ),
       button(
         'Try again',
         'primary',
@@ -1168,17 +1219,24 @@ export class Play {
     const setup = this.setup;
     return h(
       'div',
-      { class: 'row' },
+      { class: 'cta' },
       setup && s?.kind === 'official'
         ? button(
             'Try the catch again',
             'primary',
             () => this.hooks.onReplay(setup, s.manifest, this.stampsOf(s)),
-            { icon: 'practice' }
+            { icon: 'practice', class: 'btn-wide' }
           )
         : null,
-      button('Training parcel', 'secondary', () => this.hooks.onTraining()),
-      button('Home', 'secondary', () => this.exit())
+      h(
+        'div',
+        { class: 'row compact' },
+        button('Training', 'secondary', () => this.hooks.onTraining(), {
+          icon: 'parcel',
+          label: 'Try a training parcel',
+        }),
+        button('Home', 'secondary', () => this.exit(), { icon: 'back' })
+      )
     );
   }
 
