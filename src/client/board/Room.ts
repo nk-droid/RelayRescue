@@ -126,6 +126,8 @@ export class Room extends Phaser.Scene {
   /** Eased parallax focus: follows the net, and the parcel in flight. */
   private focusX = 0.5;
   private grabLift = 0;
+  /** Drawn firmness glides between tension steps (shape and colour). */
+  private shownTension = 8;
   /** The parcel waits at the launcher, breathing a little. */
   private idle = false;
   private catcherTarget: CatcherView | null = null;
@@ -792,6 +794,10 @@ export class Room extends Phaser.Scene {
     this.focusX = this.reducedMotion
       ? 0.5
       : this.focusX + (clamped - this.focusX) * approach(ms, 320);
+    this.shownTension = this.reducedMotion
+      ? this.catcher.tension
+      : this.shownTension +
+        (this.catcher.tension - this.shownTension) * approach(ms, 90);
     this.grabLift +=
       ((this.grabbed ? 1 : 0) - this.grabLift) * approach(ms, 70);
   }
@@ -900,7 +906,7 @@ export class Room extends Phaser.Scene {
     this.handle.setVisible(this.catcherVisible);
     this.handleShade?.setVisible(false);
     if (!this.catcherVisible) return;
-    const c = this.catcher;
+    const c = { ...this.catcher, tension: this.shownTension };
     const depth = this.netDepth;
     const { ax, ay, bx, by } = this.netAnchors(c, 0);
     const r = L.ratio;
