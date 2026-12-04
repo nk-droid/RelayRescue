@@ -28,7 +28,7 @@ import type { BoardHost } from '../board/host.ts';
 import { local } from '../state/local.ts';
 import { reducedMotion } from '../state/settings.ts';
 import { scoreRing } from './art.ts';
-import { LeaseRing, parcelBadge, tryPips } from './kit.ts';
+import { LeaseRing, parcelBadge, stampTrack, tryPips } from './kit.ts';
 import type { IconName } from './icons.ts';
 import { stampRow } from './portraits.ts';
 import {
@@ -1258,13 +1258,13 @@ export class Play {
     room?.parcelToMouth();
     this.setTab(3);
     if (delivering) {
-      this.setPills(
-        pill('Twelfth safe hand', 'green', 'check', 'No next receiver needed')
-      );
+      this.setPills(pill('Twelfth safe hand', 'green', 'star'));
       this.openSheet(
         h('h2', { text: 'Deliver the parcel' }),
+        stampTrack(r.hopNumber - 1, HOPS_TO_DELIVER, true),
         h('p', {
-          text: 'This parcel has crossed eleven stations. Your send delivers it to its destination.',
+          class: 'sr-only',
+          text: 'This parcel has crossed eleven stations. Your send delivers it to its destination; no next receiver is needed.',
         }),
         this.sendButton(true)
       );
@@ -1358,15 +1358,7 @@ export class Play {
         }),
         `${l.windowLabel} window`
       );
-      this.setPills(
-        pill('Safe handoff', 'green', 'check'),
-        pill(
-          'Safe for the next receiver',
-          'cream',
-          'route',
-          `${l.windowLabel} catch window`
-        )
-      );
+      this.setPills(pill('Safe for the next receiver', 'green', 'check'));
       room?.showArcs(m.launches, id, (inc) => setupFrom(m, inc));
     };
     const angle = stepper(
@@ -1550,12 +1542,23 @@ export class Play {
     );
     this.topCard.hidden = false;
     this.openSheet(
-      h('h2', {
-        text: r.delivered
-          ? `Delivered! You were safe hand #${r.hopNumber}`
-          : `You are safe hand #${r.hopNumber}`,
-      }),
+      h(
+        'div',
+        { class: 'sheet-head' },
+        h('h2', {
+          text: r.delivered
+            ? `Delivered! You were safe hand #${r.hopNumber}`
+            : `You are safe hand #${r.hopNumber}`,
+        })
+      ),
+      h(
+        'span',
+        { class: 'kind-chip' },
+        icon(r.delivered ? 'star' : 'clock'),
+        r.delivered ? 'Destination reached' : 'Check back later'
+      ),
       h('p', {
+        class: 'sr-only',
         text: r.delivered
           ? 'The parcel reached its destination. No more receivers needed.'
           : 'Come back later to see who catches it next.',
@@ -1568,15 +1571,15 @@ export class Play {
       ),
       h(
         'div',
-        { class: 'row' },
+        { class: 'row compact' },
         this.setup && s?.kind === 'official'
           ? button(
-              'Try the catch again',
+              'Replay',
               'secondary',
               () =>
                 this.setup &&
                 this.hooks.onReplay(this.setup, s.manifest, this.stampsOf(s)),
-              { icon: 'practice' }
+              { icon: 'practice', label: 'Try the catch again' }
             )
           : null,
         button('Share', 'secondary', () => this.hooks.onShare(share), {

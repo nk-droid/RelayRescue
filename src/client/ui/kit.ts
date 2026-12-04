@@ -97,6 +97,29 @@ export const tryPips = (
         })
   );
 
+/**
+ * The road to delivery: one small stamp per safe hand, filled for the
+ * ones already caught, the last slot a gold star when `goal` is set.
+ */
+export const stampTrack = (
+  done: number,
+  total: number,
+  goal = false
+): HTMLElement =>
+  h(
+    'div',
+    {
+      class: 'stamptrack',
+      role: 'img',
+      label: `${done} of ${total} safe hands${goal ? '; the next one delivers it' : ''}`,
+    },
+    ...Array.from({ length: total }, (_, i) =>
+      goal && i === total - 1
+        ? h('i', { class: 'st-goal' }, icon('star'))
+        : h('i', { class: i < done ? 'on' : '' }, icon(i < done ? 'stamp' : 'stampEmpty'))
+    )
+  );
+
 /** A countdown ring that drains as the reservation runs down. */
 export class LeaseRing {
   readonly el: HTMLElement;
