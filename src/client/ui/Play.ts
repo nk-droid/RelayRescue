@@ -485,8 +485,12 @@ export class Play {
       this.titleB.textContent = s.label;
       this.titleS.textContent = 'Practice · never counts';
     } else {
-      this.titleB.textContent = s.tutorial ? 'Training' : s.parcel.name;
-      this.titleS.textContent = 'Uses no official try';
+      // "Training parcel: an easy lob" reads as a title and a short tag.
+      const tag = s.parcel.name.replace(/^Training parcel:\s*/, '');
+      this.titleB.textContent = 'Training';
+      this.titleS.textContent = s.tutorial
+        ? 'Uses no official try'
+        : `${tag.charAt(0).toUpperCase()}${tag.slice(1)} · no official try`;
     }
   }
 
