@@ -14,6 +14,8 @@ import { settings, updateSettings, type Settings } from '../state/settings.ts';
 import { stampImg } from './art.ts';
 import { button, h, icon, img, plural, replace } from './dom.ts';
 import { errorCopy } from './errors.ts';
+import type { IconName } from './icons.ts';
+import { howSteps } from './kit.ts';
 import { openModal } from './modal.ts';
 
 /** Secondary panels: rules, settings, sharing, privacy, reports, moderation. */
@@ -22,12 +24,14 @@ const toggle = (
   label: string,
   help: string,
   on: boolean,
-  change: (v: boolean) => void
+  change: (v: boolean) => void,
+  glyph?: IconName
 ): HTMLElement => {
   const t = h('button', {
     class: 'toggle',
     role: 'switch',
     label,
+    title: help,
     attrs: { 'aria-checked': String(on) },
     onClick: () => {
       const next = t.getAttribute('aria-checked') !== 'true';
@@ -37,42 +41,91 @@ const toggle = (
   });
   return h(
     'label',
-    { class: 'field' },
-    h('span', {}, label, h('small', { text: help })),
+    { class: `field ${glyph ? 'with-ic' : ''}`.trim() },
+    glyph ? h('span', { class: 'field-ic' }, icon(glyph)) : null,
+    h(
+      'span',
+      {},
+      label,
+      glyph ? h('span', { class: 'sr-only', text: `. ${help}` }) : h('small', { text: help })
+    ),
     t
   );
 };
+
+/** One fair-play rule: a glyph and a few words. */
+const rule = (glyph: IconName, text: string): HTMLElement =>
+  h('li', {}, h('span', { class: 'field-ic' }, icon(glyph)), h('span', { text }));
 
 export const openHowTo = (): void => {
   openModal(
     'How to play',
     h('p', {
+      class: 'tagline',
       text: 'Catch what someone sent. Give the next person a fair chance.',
     }),
+    howSteps('big'),
+    h('h3', { text: 'Soft or firm?' }),
     img(
       '/assets/net-diagram.svg',
       'A soft net sags deep to stop the parcel; a firm net stops it fast with a jolt.',
       'diagram'
     ),
-    h('h3', { text: '1. Catch' }),
-    h('p', {
-      text: 'Drag the round handle (or use the arrow keys) to place the net, set soft or firm tension with the slider (or [ and ]), then press Ready (Space). You can keep steering while it flies.',
-    }),
-    h('p', {
-      text: 'A soft net needs room to stop a parcel and can bottom out; a firm net stops it quickly but can jolt it too hard. Catch near the middle so it does not slide off.',
-    }),
-    h('h3', { text: '2. Send it on' }),
-    h('p', {
-      text: 'A safe catch is saved, but it only becomes your stamp when you choose one of nine certified launches and press Send. That launch is exactly how the next player’s parcel will fly.',
-    }),
-    h('h3', { text: '3. Come back' }),
-    h('p', {
-      text: 'Your journey shows whether the next receiver is pending, has it reserved, or caught it. Twelve safe hands deliver the parcel. Everything resets at 00:00 UTC.',
-    }),
+    h(
+      'div',
+      { class: 'chips-row two' },
+      h('span', { class: 'kind-chip' }, icon('netSoft'), 'Soft needs room'),
+      h('span', { class: 'kind-chip' }, icon('netFirm'), 'Firm gives a jolt')
+    ),
+    h('h3', { text: 'Keys' }),
+    h(
+      'ul',
+      { class: 'keys' },
+      h('li', { label: 'Drag the round handle' }, h('kbd', { text: 'Drag' }), icon('move')),
+      h('li', { label: 'Arrow keys move the net' }, h('kbd', { text: '← → ↑ ↓' }), icon('move')),
+      h(
+        'li',
+        { label: 'Bracket keys: softer, firmer' },
+        h('kbd', { text: '[' }),
+        icon('netSoft'),
+        h('kbd', { text: ']' }),
+        icon('netFirm')
+      ),
+      h('li', { label: 'Space: Ready' }, h('kbd', { text: 'Space' }), icon('target'))
+    ),
     h('h3', { text: 'Fair play' }),
-    h('p', {
-      text: 'One reservation per account per day, with three tries on the same parcel and a three-minute lease. Every official catch is replayed and verified on the server. Practice is unlimited and never counts.',
-    })
+    h(
+      'ul',
+      { class: 'rules' },
+      rule('parcel', 'One parcel a day per account'),
+      rule('practice', 'Three tries on the same parcel'),
+      rule('clock', 'A three-minute reservation'),
+      rule('launch', 'Nine certified launches to pick from'),
+      rule('star', 'Twelve safe hands deliver it'),
+      rule('shield', 'Every official catch is verified'),
+      rule('refresh', 'Practice is unlimited and never counts'),
+      rule('calendar', 'Everything resets at 00:00 UTC')
+    ),
+    h(
+      'details',
+      { class: 'more' },
+      h('summary', { text: 'Full rules' }),
+      h('p', {
+        text: 'Drag the round handle (or use the arrow keys) to place the net, set soft or firm tension with the slider (or [ and ]), then press Ready (Space). You can keep steering while it flies.',
+      }),
+      h('p', {
+        text: 'A soft net needs room to stop a parcel and can bottom out; a firm net stops it quickly but can jolt it too hard. Catch near the middle so it does not slide off.',
+      }),
+      h('p', {
+        text: 'A safe catch is saved, but it only becomes your stamp when you choose one of nine certified launches and press Send. That launch is exactly how the next player’s parcel will fly.',
+      }),
+      h('p', {
+        text: 'Your journey shows whether the next receiver is pending, has it reserved, or caught it. Twelve safe hands deliver the parcel. Everything resets at 00:00 UTC.',
+      }),
+      h('p', {
+        text: 'One reservation per account per day, with three tries on the same parcel and a three-minute lease. Every official catch is replayed and verified on the server. Practice is unlimited and never counts.',
+      })
+    )
   );
 };
 
@@ -146,30 +199,44 @@ export const openSettings = (
   }
   openModal(
     'Settings',
-    toggle('Sound', 'Synthesized effects; never the only cue', s.sound, (v) => {
-      updateSettings({ sound: v });
-      onChange(settings());
-    }),
+    toggle(
+      'Sound',
+      'Synthesized effects; never the only cue',
+      s.sound,
+      (v) => {
+        updateSettings({ sound: v });
+        onChange(settings());
+      },
+      'soundOn'
+    ),
     h(
       'div',
-      { class: 'field' },
+      { class: 'field with-ic' },
+      h('span', { class: 'field-ic' }, icon('motion')),
       h(
         'span',
         {},
         'Motion',
-        h('small', {
-          text: 'Reduced swaps shakes and sparkles for short fades',
+        h('span', {
+          class: 'sr-only',
+          text: '. Reduced swaps shakes and sparkles for short fades',
         })
       ),
       motion
     ),
-    toggle('High contrast', 'Stronger outlines and text', s.contrast, (v) => {
-      updateSettings({ contrast: v });
-      onChange(settings());
-    }),
+    toggle(
+      'High contrast',
+      'Stronger outlines and text',
+      s.contrast,
+      (v) => {
+        updateSettings({ contrast: v });
+        onChange(settings());
+      },
+      'contrast'
+    ),
     profile
       ? toggle(
-          'Show my username on stamps',
+          'Name on my stamps',
           'Off by default: stamps are anonymous',
           profile.showName,
           async (v) => {
@@ -178,14 +245,27 @@ export const openSettings = (
             } catch {
               toast('Could not save that');
             }
-          }
+          },
+          'person'
         )
       : null,
-    profile ? h('h3', { text: 'Stamp design' }) : null,
     profile
-      ? h('p', {
-          text: `Earned by sending parcels: ${plural(profile.hopsTotal, 'sent parcel')} so far. Designs are cosmetic only.`,
-        })
+      ? h(
+          'div',
+          { class: 'card-head' },
+          h('h3', { text: 'Stamp design' }),
+          h(
+            'span',
+            {
+              class: 'mini-count',
+              role: 'img',
+              label: `Earned by sending parcels: ${plural(profile.hopsTotal, 'sent parcel')} so far. Designs are cosmetic only.`,
+            },
+            icon('stamp'),
+            h('b', { text: String(profile.hopsTotal) }),
+            ' sent'
+          )
+        )
       : null,
     profile ? styles : null
   );
@@ -202,8 +282,15 @@ export const openShare = (text: string, url: string | null): void => {
   area.value = `${full}\n(as of ${new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })})`;
   openModal(
     'Share your delivery',
+    h(
+      'p',
+      { class: 'cta-chip' },
+      icon('shield'),
+      h('span', { text: 'Copying never posts for you' })
+    ),
     h('p', {
-      text: 'Spoiler-light: no exact trajectories. Copying never posts anything for you.',
+      class: 'sr-only',
+      text: 'Spoiler-light: no exact trajectories.',
     }),
     area,
     button(
@@ -224,9 +311,23 @@ export const openShare = (text: string, url: string | null): void => {
 };
 
 export const openReport = (contentId: string): void => {
+  const reasons: Record<ReportReason, [string, IconName]> = {
+    'offensive-name': ['Offensive name on a stamp', 'person'],
+    exploit: ['Exploit or cheating', 'shield'],
+    'broken-parcel': ['Broken or impossible parcel', 'parcel'],
+    spam: ['Spam or abuse', 'chat'],
+    other: ['Something else', 'help'],
+  };
   const m = openModal(
     'Report this journey',
+    h(
+      'p',
+      { class: 'cta-chip' },
+      icon('shield'),
+      h('span', { text: 'Moderators see only the reason' })
+    ),
     h('p', {
+      class: 'sr-only',
       text: 'Moderators see the reason and the journey reference. There is no free text.',
     }),
     h(
@@ -234,18 +335,12 @@ export const openReport = (contentId: string): void => {
       { class: 'reasons' },
       ...REPORT_REASONS.map((reason) =>
         button(
-          {
-            'offensive-name': 'An offensive name on a stamp',
-            exploit: 'Looks like an exploit or cheating',
-            'broken-parcel': 'The parcel seems broken or impossible',
-            spam: 'Spam or abuse',
-            other: 'Something else',
-          }[reason],
+          reasons[reason][0],
           'secondary',
           async () => {
             try {
               await api.report(contentId, reason as ReportReason);
-              toast('Thanks. Moderators will take a look.');
+              toast('Reported. Thanks!');
               m.close();
             } catch (e) {
               toast(
@@ -253,7 +348,7 @@ export const openReport = (contentId: string): void => {
               );
             }
           },
-          { class: 'btn-wide' }
+          { class: 'btn-wide', icon: reasons[reason][1] }
         )
       )
     )
@@ -325,21 +420,49 @@ export const openHistory = async (): Promise<void> => {
     replace(
       list,
       ...(days.length
-        ? days.map((d) =>
+        ? days.map((d) => {
+            const spoken = d.withdrawn
+              ? d.hopNumber
+                ? `Historical hand #${d.hopNumber}; journey withdrawn`
+                : 'Withdrawn'
+              : d.hopNumber
+                ? `Safe hand #${d.hopNumber}${d.careScore !== null ? `, care ${d.careScore}` : ''}, route reached ${plural(d.chainLength ?? 0, 'hand')}${d.delivered ? ', delivered' : ''}`
+                : 'Tried, not sent';
+            return h(
+              'li',
+              { class: 'day-row' },
+              h('b', { text: formatShortDay(d.dayKey) }),
+              h('span', { class: 'sr-only', text: `${d.title}. ${spoken}` }),
+              h(
+                'span',
+                { class: 'day-toks', attrs: { 'aria-hidden': 'true' } },
+                ...(d.withdrawn
+                  ? [
+                      h('span', { class: 'kind-chip' }, icon('lock'), d.hopNumber ? `#${d.hopNumber} withdrawn` : 'Withdrawn'),
+                    ]
+                  : d.hopNumber
+                    ? [
+                        h('span', { class: 'kind-chip' }, icon('stamp'), `#${d.hopNumber}`),
+                        d.careScore !== null
+                          ? h('span', { class: 'kind-chip' }, icon('safe'), `care ${d.careScore}`)
+                          : null,
+                        h('span', { class: 'kind-chip' }, icon('route'), plural(d.chainLength ?? 0, 'hand')),
+                        d.delivered
+                          ? h('span', { class: 'kind-chip best' }, icon('star'), 'Delivered')
+                          : null,
+                      ]
+                    : [h('span', { class: 'kind-chip' }, icon('stampEmpty'), 'Not sent')])
+              )
+            );
+          })
+        : [
             h(
               'li',
-              {},
-              h('b', { text: `${formatShortDay(d.dayKey)} · ${d.title}` }),
-              d.withdrawn
-                ? d.hopNumber
-                  ? `Historical hand #${d.hopNumber}; journey withdrawn`
-                  : 'Withdrawn'
-                : d.hopNumber
-                  ? `Safe hand #${d.hopNumber}${d.careScore !== null ? ` · care ${d.careScore}` : ''} · route reached ${plural(d.chainLength ?? 0, 'hand')}${d.delivered ? ' · delivered' : ''}`
-                  : 'Tried, not sent'
-            )
-          )
-        : [h('li', { text: 'No official rounds in the last seven days yet.' })])
+              { class: 'day-row' },
+              icon('stampEmpty'),
+              h('span', { text: 'No official rounds this week yet' })
+            ),
+          ])
     );
   } catch (e) {
     replace(

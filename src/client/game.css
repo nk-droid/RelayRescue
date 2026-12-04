@@ -2889,6 +2889,113 @@ kbd {
   animation: pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) 0.2s both;
 }
 
+/* ------------------------------------------------------------ panels */
+
+.field.with-ic {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+}
+
+.field-ic {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #e5f4ee;
+  color: var(--teal-deep);
+}
+
+.field-ic .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.modal .tagline {
+  margin: 0 0 12px;
+  font-family: var(--display);
+  font-weight: 800;
+  color: var(--teal-deep);
+}
+
+.howsteps.big {
+  margin-bottom: 4px;
+}
+
+.chips-row.two {
+  margin-top: 8px;
+}
+
+.modal img.diagram {
+  display: block;
+}
+
+.rules {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.modal .rules li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.rules .field-ic {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+
+details.more {
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: rgba(47, 53, 53, 0.05);
+}
+
+details.more summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  font-family: var(--display);
+  font-weight: 900;
+  color: var(--teal-deep);
+  cursor: pointer;
+}
+
+.day-row {
+  display: grid;
+  gap: 6px;
+}
+
+.day-toks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.list li.day-row:has(> .icon) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.list li.day-row > .icon {
+  width: 22px;
+  height: 22px;
+  color: #9ea4aa;
+}
+
+.reasons .btn {
+  justify-content: flex-start;
+}
+
 /* ------------------------------------------------------------ home kit */
 
 .card-head {
