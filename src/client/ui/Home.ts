@@ -1,4 +1,6 @@
+import { HOPS_TO_DELIVER } from '../../shared/core/constants.ts';
 import { MILESTONES, type BootstrapResponse } from '../../shared/api.ts';
+import type { DailyManifest } from '../../shared/manifest.ts';
 import { formatCountdown, formatShortDay } from '../../shared/dates.ts';
 import { serverNow } from '../api.ts';
 import { local } from '../state/local.ts';
@@ -12,9 +14,19 @@ import {
   pill,
   plural,
   replace,
-  tab,
 } from './dom.ts';
-import { MATERIAL_LABEL, receiverCopy } from './text.ts';
+import type { IconName } from './icons.ts';
+import {
+  LeaseRing,
+  howSteps,
+  parcelBadge,
+  ribbon,
+  tile,
+  token,
+  tryPips,
+} from './kit.ts';
+import { stampRow } from './portraits.ts';
+import { receiverCopy } from './text.ts';
 
 export type HomeHooks = {
   onCatch: () => void;
@@ -33,13 +45,23 @@ export type HomeHooks = {
   onShare: () => void;
 };
 
+/** A cream chip with a glyph and a few words; never colour alone. */
+const note = (glyph: IconName, text: string, cls = ''): HTMLElement =>
+  h(
+    'p',
+    { class: `cta-chip ${cls}`.trim() },
+    icon(glyph),
+    h('span', { text })
+  );
+
 /** The entry screen: today's parcel, the player's status and the week. */
 export class Home {
   readonly root = h('section', { class: 'screen', label: 'Relay Rescue home' });
   private readonly hooks: HomeHooks;
   private readonly soundBtn: HTMLButtonElement;
   private timer = 0;
-  private countdown = h('span', { class: 'countdown' });
+  private countdown = h('span', { class: 'tok reset', role: 'timer' });
+  private lease: LeaseRing | null = null;
   private boot: BootstrapResponse | null = null;
 
   constructor(hooks: HomeHooks) {
@@ -70,31 +92,45 @@ export class Home {
     window.clearInterval(this.timer);
   }
 
+  /** RR-DAY-001: an accurate reset countdown and the local reset time. */
   private tickCountdown(): void {
     const b = this.boot;
     if (!b) return;
     const left = Date.parse(b.day.closesAt) - serverNow();
-    const local = new Date(Date.parse(b.day.closesAt)).toLocaleTimeString(
+    const at = new Date(Date.parse(b.day.closesAt)).toLocaleTimeString(
       undefined,
-      {
-        hour: '2-digit',
-        minute: '2-digit',
-      }
+      { hour: '2-digit', minute: '2-digit' }
     );
+    const [value, label, spoken] =
+      b.post.mode === 'archive'
+        ? [at, 'daily reset', `Today's parcel resets at ${at} your time`]
+        : left > 0
+          ? [
+              formatCountdown(left),
+              `new parcel · ${at}`,
+              `New parcel in ${formatCountdown(left)}, at ${at} your time`,
+            ]
+          : ['Soon', 'new parcel', 'A new parcel is being prepared'];
     replace(
       this.countdown,
       icon('clock'),
-      b.post.mode === 'archive'
-        ? `Today's parcel resets at ${local} your time`
-        : left > 0
-          ? `New parcel in ${formatCountdown(left)} · ${local} your time`
-          : 'A new parcel is being prepared'
+      h('b', { text: value }),
+      h('small', { text: label })
     );
+    this.countdown.setAttribute('aria-label', spoken);
+    const res = b.personal?.reservation;
+    if (this.lease && res) {
+      this.lease.set(
+        Date.parse(res.expiresAt) - serverNow(),
+        Date.parse(res.expiresAt) - Date.parse(res.createdAt)
+      );
+    }
   }
 
   private render(): void {
     const b = this.boot;
     if (!b) return;
+    this.lease = null;
     const m = b.day.manifest;
     const archive = b.post.mode === 'archive';
     const top = h(
@@ -136,15 +172,9 @@ export class Home {
         h(
           'div',
           { class: 'card archive-banner' },
-          h('p', { class: 'eyebrow', text: 'Post removed' }),
-          h('h1', {
-            class: 'title',
-            text: 'This post no longer runs the relay',
-          }),
-          h('p', {
-            class: 'lede',
-            text: 'Nothing here changes the community relay. Practice still works.',
-          })
+          ribbon('Removed', 'lock'),
+          h('h1', { class: 'title', text: 'This post no longer runs the relay' }),
+          note('practice', 'Practice still works')
         )
       );
     } else if (archive) {
@@ -153,100 +183,7 @@ export class Home {
 
     const status = this.statusCard(b);
     if (status) left.append(status);
-
-    if (m) {
-      const stamps =
-        b.personal?.journey?.stamps.map((s) => s.styleId) ??
-        b.personal?.reservation?.incomingStamps.map((s) => s.styleId) ??
-        [];
-      const c = b.community;
-      const next = c.milestones.next ?? MILESTONES[MILESTONES.length - 1] ?? 50;
-      const max = MILESTONES[MILESTONES.length - 1] ?? 50;
-      const meter = h('div', {
-        class: 'meter',
-        role: 'img',
-        label: `${c.uniqueCompletedHops} of ${next} safe handoffs toward the next milestone`,
-      });
-      meter.append(
-        h('i', {
-          attrs: {
-            style: `width:${Math.min(100, (c.uniqueCompletedHops / max) * 100)}%`,
-          },
-        })
-      );
-      for (const mark of MILESTONES) {
-        meter.append(
-          h('span', {
-            class: `mark ${c.uniqueCompletedHops >= mark ? 'done' : ''}`,
-            text: String(mark),
-            attrs: { style: `left:${(mark / max) * 100}%` },
-          })
-        );
-      }
-      left.append(
-        h(
-          'article',
-          { class: 'card' },
-          h(
-            'div',
-            { class: 'hero' },
-            heroArt(m.material.id, stamps),
-            h(
-              'div',
-              {},
-              h('p', {
-                class: 'eyebrow',
-                text: archive
-                  ? `Closed · ${formatShortDay(m.dayKey)}`
-                  : `Today · ${formatShortDay(m.dayKey)}`,
-              }),
-              h('h1', { class: 'title', text: m.title }),
-              h('p', { class: 'lede', text: m.hook })
-            )
-          ),
-          h(
-            'div',
-            { class: 'chips' },
-            h(
-              'span',
-              { class: 'chip gold' },
-              icon('parcel'),
-              MATERIAL_LABEL[m.material.id]
-            ),
-            h('span', { class: 'chip teal' }, icon('ribbon'), m.rule),
-            m.windAx !== 0
-              ? h(
-                  'span',
-                  { class: 'chip' },
-                  icon('wind'),
-                  m.windAx > 0 ? 'Wind to the right' : 'Wind to the left'
-                )
-              : null
-          ),
-          h(
-            'div',
-            { class: 'community' },
-            icon('people'),
-            `${plural(c.uniqueCompletedHops, 'safe handoff')} ${c.final ? 'that day' : 'today'} · ${plural(c.deliveredChains, 'delivery', 'deliveries')}`
-          ),
-          meter
-        )
-      );
-    } else {
-      left.append(
-        h(
-          'article',
-          { class: 'card' },
-          h('p', { class: 'eyebrow', text: formatShortDay(b.day.dayKey) }),
-          h('h1', { class: 'title', text: "Today's route is being prepared" }),
-          h('p', {
-            class: 'lede',
-            text: 'A training parcel is ready while the workshop opens.',
-          })
-        )
-      );
-    }
-
+    left.append(m ? this.parcelCard(b, m) : this.preparingCard(b));
     left.append(this.ctaBlock(b));
 
     const recap = this.recapCard(b);
@@ -260,10 +197,6 @@ export class Home {
         button('Moderator console', 'ghost', () => this.hooks.onModerator(), {
           icon: 'shield',
           class: 'btn-wide',
-          attrs: {
-            style:
-              'color:var(--cream);box-shadow:inset 0 0 0 2px rgba(255,244,216,.3)',
-          },
         })
       );
     }
@@ -273,33 +206,22 @@ export class Home {
       { class: 'foot span' },
       this.countdown,
       h(
-        'div',
-        { class: 'links' },
+        'nav',
+        { class: 'tiles flat', label: 'More' },
+        tile('help', 'Help', () => this.hooks.onHowTo(), 'How to play'),
+        b.user.signedIn
+          ? tile('calendar', 'My week', () => this.hooks.onHistory())
+          : null,
         b.post.canonicalUrl
-          ? h('button', {
-              class: 'link-btn',
-              text: "Discuss today's deliveries",
-              onClick: () => this.hooks.onDiscuss(),
-            })
-          : null,
-        h('button', {
-          class: 'link-btn',
-          text: 'How to play',
-          onClick: () => this.hooks.onHowTo(),
-        }),
-        b.user.signedIn
-          ? h('button', {
-              class: 'link-btn',
-              text: 'My week',
-              onClick: () => this.hooks.onHistory(),
-            })
+          ? tile(
+              'chat',
+              'Discuss',
+              () => this.hooks.onDiscuss(),
+              "Discuss today's deliveries"
+            )
           : null,
         b.user.signedIn
-          ? h('button', {
-              class: 'link-btn',
-              text: 'My data',
-              onClick: () => this.hooks.onPrivacy(),
-            })
+          ? tile('lock', 'My data', () => this.hooks.onPrivacy())
           : null
       )
     );
@@ -307,47 +229,148 @@ export class Home {
     replace(this.root, top, h('div', { class: 'scroll' }, page));
   }
 
+  /** Today's parcel: art, title, material badge, rule and the day's tally. */
+  private parcelCard(b: BootstrapResponse, m: DailyManifest): HTMLElement {
+    const stamps =
+      b.personal?.journey?.stamps.map((s) => s.styleId) ??
+      b.personal?.reservation?.incomingStamps.map((s) => s.styleId) ??
+      [];
+    const c = b.community;
+    const next = c.milestones.next ?? MILESTONES[MILESTONES.length - 1] ?? 50;
+    const max = MILESTONES[MILESTONES.length - 1] ?? 50;
+    const meter = h('div', {
+      class: 'meter',
+      role: 'img',
+      label: `${c.uniqueCompletedHops} of ${next} safe handoffs toward the next milestone`,
+    });
+    meter.append(
+      h('i', {
+        attrs: {
+          style: `width:${Math.min(100, (c.uniqueCompletedHops / max) * 100)}%`,
+        },
+      })
+    );
+    for (const mark of MILESTONES) {
+      meter.append(
+        h('span', {
+          class: `mark ${c.uniqueCompletedHops >= mark ? 'done' : ''}`,
+          text: String(mark),
+          attrs: { style: `left:${(mark / max) * 100}%` },
+        })
+      );
+    }
+    const when = c.final ? 'that day' : 'today';
+    return h(
+      'article',
+      { class: 'card parcel-card' },
+      h(
+        'div',
+        { class: 'hero' },
+        heroArt(m.material.id, stamps),
+        h(
+          'div',
+          { class: 'hero-tx' },
+          h('h1', { class: 'title', text: m.title }),
+          h('p', { class: 'sr-only', text: m.hook }),
+          h(
+            'div',
+            { class: 'badges' },
+            parcelBadge(m.material),
+            m.windAx !== 0
+              ? h(
+                  'span',
+                  {
+                    class: 'chip wind',
+                    label: m.windAx > 0 ? 'Wind to the right' : 'Wind to the left',
+                  },
+                  icon('wind'),
+                  h('b', {
+                    text: m.windAx > 0 ? '→' : '←',
+                    attrs: { 'aria-hidden': 'true' },
+                  })
+                )
+              : null
+          )
+        ),
+        iconButton('help', 'How to play', () => this.hooks.onHowTo(), 'info')
+      ),
+      h(
+        'p',
+        { class: 'rule-chip' },
+        icon('ribbon'),
+        h('span', { text: m.rule })
+      ),
+      h(
+        'div',
+        { class: 'tally' },
+        token(
+          'stamp',
+          c.uniqueCompletedHops,
+          when,
+          `${plural(c.uniqueCompletedHops, 'safe handoff')} ${when}`
+        ),
+        token(
+          'star',
+          c.deliveredChains,
+          'delivered',
+          `${plural(c.deliveredChains, 'delivery', 'deliveries')} ${when}`,
+          'gold'
+        )
+      ),
+      h('div', { class: 'meter-row' }, icon('flag'), meter)
+    );
+  }
+
+  private preparingCard(b: BootstrapResponse): HTMLElement {
+    return h(
+      'article',
+      { class: 'card' },
+      ribbon(formatShortDay(b.day.dayKey), 'calendar', 'teal'),
+      h('h1', { class: 'title', text: "Today's route is being prepared" }),
+      note('practice', 'A training parcel is ready')
+    );
+  }
+
+  /** Final report: frozen totals as three stat tokens. */
   private archiveCard(b: BootstrapResponse): HTMLElement {
     const c = b.community;
     return h(
       'div',
       { class: 'card archive-banner' },
-      h('p', {
-        class: 'eyebrow',
-        text: `Final report · ${formatShortDay(b.day.dayKey)}`,
-      }),
-      h('h1', { class: 'title', text: 'This route has closed' }),
-      h('p', {
-        class: 'lede',
-        text: c.final
-          ? 'These totals are frozen. Old posts never join a live queue.'
-          : 'Totals are being finalized.',
-      }),
+      ribbon(`Closed · ${formatShortDay(b.day.dayKey)}`, 'lock'),
+      h('h1', { class: 'title', text: 'Final report' }),
       h(
         'div',
-        { class: 'stats' },
-        h(
-          'div',
-          { class: 'stat' },
-          h('b', { text: String(c.uniqueCompletedHops) }),
-          h('span', { text: 'safe handoffs' })
+        { class: 'tally three' },
+        token(
+          'stamp',
+          c.uniqueCompletedHops,
+          'safe handoffs',
+          `${plural(c.uniqueCompletedHops, 'safe handoff')} that day`
         ),
-        h(
-          'div',
-          { class: 'stat' },
-          h('b', { text: String(c.deliveredChains) }),
-          h('span', { text: 'delivered' })
+        token(
+          'star',
+          c.deliveredChains,
+          'delivered',
+          `${plural(c.deliveredChains, 'delivery', 'deliveries')}`,
+          'gold'
         ),
-        h(
-          'div',
-          { class: 'stat' },
-          h('b', { text: String(c.longestChain) }),
-          h('span', { text: 'longest chain' })
+        token(
+          'route',
+          c.longestChain,
+          'longest',
+          `Longest chain: ${plural(c.longestChain, 'safe hand')}`
         )
+      ),
+      note(
+        'lock',
+        c.final ? 'Totals frozen · never rejoins a live queue' : 'Totals being finalized',
+        'muted'
       )
     );
   }
 
+  /** The sender's journey card (RR-ENG-002), or why today's turn ended. */
   private statusCard(b: BootstrapResponse): HTMLElement | null {
     const p = b.personal;
     if (!p) return null;
@@ -368,27 +391,36 @@ export class Home {
         r &&
         (before.status !== r.status ||
           before.hops !== journey.historicalHopCount);
+      const delivered = journey.state === 'DELIVERED';
+      const open =
+        journey.state === 'ACTIVE' &&
+        journey.historicalHopCount < HOPS_TO_DELIVER;
+      const max = window.innerWidth < 380 ? 3 : 4;
       return h(
         'article',
-        { class: 'card status', attrs: { 'aria-live': 'polite' } },
+        { class: 'card status2', attrs: { 'aria-live': 'polite' } },
         h(
           'div',
-          {
-            class: `status-icon ${copy?.tone === 'ok' ? '' : copy?.tone === 'bad' ? 'bad' : 'wait'}`,
-          },
-          icon(copy?.icon ?? 'route')
+          { class: 'st-head' },
+          delivered
+            ? ribbon('Delivered', 'star', 'gold')
+            : ribbon('Sent', 'send', 'green'),
+          changed ? h('span', { class: 'newbadge', text: 'New' }) : null
         ),
+        h('p', { class: 'sr-only', text: copy?.spoken ?? '' }),
+        journey.stamps.length
+          ? stampRow(journey.stamps, { next: open, max })
+          : null,
         h(
           'div',
-          {},
-          h('p', {
-            class: 'eyebrow',
-            text: changed
-              ? 'New since your last visit'
-              : `You were safe hand #${journey.myHopNumber ?? '?'}`,
-          }),
-          h('h2', { text: copy?.title ?? 'Your parcel is on its way' }),
-          h('p', { text: copy?.detail ?? '' })
+          { class: `st-line tone-${copy?.tone ?? 'wait'}`, attrs: { 'aria-hidden': 'true' } },
+          h('span', { class: 'st-ic' }, icon(copy?.icon ?? 'route')),
+          h(
+            'span',
+            {},
+            h('b', { text: copy?.title ?? 'Your parcel is on its way' }),
+            copy ? h('small', { text: copy.detail }) : null
+          )
         ),
         button(
           'View its journey',
@@ -401,32 +433,31 @@ export class Home {
     if (p.status === 'ENDED' && p.reservation) {
       const reason = p.reservation.endedReason;
       const caught = p.reservation.receipt !== null;
+      const title =
+        reason === 'ATTEMPTS'
+          ? 'All three tries are used'
+          : reason === 'WITHDRAWN'
+            ? 'That parcel was withdrawn'
+            : caught
+              ? 'Not sent before the reservation ended'
+              : 'Your reservation ended';
       return h(
         'article',
         { class: 'card status' },
         h(
           'div',
           { class: 'status-icon wait' },
-          icon(reason === 'ATTEMPTS' ? 'practice' : 'clock')
+          icon(reason === 'ATTEMPTS' ? 'practice' : reason === 'WITHDRAWN' ? 'lock' : 'clock')
         ),
         h(
           'div',
           {},
-          h('p', { class: 'eyebrow', text: "Today's reservation" }),
-          h('h2', {
-            text:
-              reason === 'ATTEMPTS'
-                ? 'All three tries are used'
-                : reason === 'WITHDRAWN'
-                  ? 'That parcel was withdrawn'
-                  : caught
-                    ? 'Not sent before the reservation ended'
-                    : 'Your reservation ended',
-          }),
+          h('h2', { text: title }),
+          reason === 'ATTEMPTS' ? tryPips(0) : null,
           h('p', {
             text: p.replacementAllowed
-              ? 'A moderator withdrew the parcel. You can reserve a replacement.'
-              : 'This catch is practice now. Another player may already have the parcel.',
+              ? 'A moderator withdrew it. Reserve a replacement.'
+              : 'This catch is practice now.',
           })
         )
       );
@@ -438,21 +469,14 @@ export class Home {
     const block = h('div', { class: 'cta' });
     const p = b.personal;
     const archive = b.post.mode === 'archive';
-    const big = (
-      text: string,
-      fn: () => void,
-      kind: 'primary' | 'teal' = 'primary'
-    ) =>
-      button(text, kind === 'teal' ? 'secondary' : 'primary', fn, {
-        class: `btn-big btn-wide ${kind === 'teal' ? 'btn-teal' : ''}`,
-      });
-    const training = button(
-      'Training parcel',
-      'secondary',
-      () => this.hooks.onTraining(),
-      { icon: 'practice' }
-    );
-    const note = (text: string) => h('p', { class: 'cta-note', text });
+    const big = (text: string, fn: () => void) =>
+      button(text, 'primary', fn, { class: 'btn-big btn-wide' });
+    const training = button('Training', 'secondary', () => this.hooks.onTraining(), {
+      icon: 'practice',
+      label: 'Try a training parcel',
+    });
+    const row = (...items: (HTMLElement | null)[]) =>
+      h('div', { class: 'row compact' }, ...items);
 
     if (archive || b.post.state === 'REMOVED') {
       block.append(
@@ -460,33 +484,25 @@ export class Home {
       );
       if (b.post.canonicalUrl && archive) {
         block.append(
-          button(
-            "Open today's post",
-            'secondary',
-            () => this.hooks.onOpenToday(),
-            { icon: 'calendar', class: 'btn-wide' }
+          row(
+            button("Today's post", 'secondary', () => this.hooks.onOpenToday(), {
+              icon: 'calendar',
+              label: "Open today's post",
+            }),
+            training
           )
         );
-      } else if (archive) {
-        block.append(note("Today's route is being prepared."));
+      } else {
+        if (archive) block.append(note('clock', "Today's route is being prepared"));
+        block.append(row(training));
       }
-      block.append(h('div', { class: 'row' }, training));
       return block;
     }
     if (!b.user.signedIn) {
       block.append(
         big("Practice today's parcel", () => this.hooks.onPractice()),
-        note(
-          'Sign in to Reddit to join the persistent relay. Practice never becomes an official record.'
-        ),
-        h(
-          'div',
-          { class: 'row' },
-          training,
-          button('How to play', 'secondary', () => this.hooks.onHowTo(), {
-            icon: 'help',
-          })
-        )
+        note('person', 'Sign in to join the relay'),
+        row(training)
       );
       return block;
     }
@@ -494,6 +510,7 @@ export class Home {
     const res = p?.reservation;
     const live = res && (res.status === 'ACTIVE' || res.status === 'CAUGHT');
     if (live) {
+      this.lease = new LeaseRing();
       block.append(
         big(
           res.status === 'CAUGHT'
@@ -501,34 +518,25 @@ export class Home {
             : 'Resume your parcel',
           () => this.hooks.onCatch()
         ),
-        note(
-          `${plural(res.attemptsLeft, 'try', 'tries')} left · reservation ends in ${formatCountdown(Date.parse(res.expiresAt) - serverNow())}`
+        h(
+          'div',
+          { class: 'rulestrip' },
+          h('span', { class: 'rs' }, tryPips(res.attemptsLeft)),
+          h('span', { class: 'rs' }, this.lease.el)
         )
       );
       return block;
     }
     if (p?.status === 'COMPLETED') {
       block.append(
-        h(
-          'div',
-          { class: 'row' },
-          button(
-            'Try the catch again',
-            'secondary',
-            () => this.hooks.onReplay(),
-            { icon: 'practice' }
-          ),
-          training
-        ),
-        h(
-          'div',
-          { class: 'row' },
-          button('Share', 'ghost', () => this.hooks.onShare(), {
+        row(
+          button('Replay', 'secondary', () => this.hooks.onReplay(), {
+            icon: 'practice',
+            label: 'Try the catch again',
+          }),
+          training,
+          button('Share', 'secondary', () => this.hooks.onShare(), {
             icon: 'share',
-            attrs: {
-              style:
-                'color:var(--cream);box-shadow:inset 0 0 0 2px rgba(255,244,216,.3)',
-            },
           })
         )
       );
@@ -538,73 +546,68 @@ export class Home {
     if (eligible && phase === 'OPEN' && !b.paused.gameplay) {
       block.append(
         big("Catch today's parcel", () => this.hooks.onCatch()),
-        note(
-          '3 tries on one parcel · a 3-minute reservation · then send it on'
-        ),
         h(
           'div',
-          { class: 'row' },
-          training,
-          button('How to play', 'secondary', () => this.hooks.onHowTo(), {
-            icon: 'help',
-          })
-        )
+          {
+            class: 'rulestrip',
+            role: 'img',
+            label:
+              'Three tries on one parcel, a three-minute reservation, then send it on',
+          },
+          h('span', { class: 'rs' }, tryPips(3)),
+          h('i', { class: 'rs-sep', attrs: { 'aria-hidden': 'true' } }),
+          h('span', { class: 'rs' }, icon('clock'), h('b', { text: '3 min' })),
+          h('i', { class: 'rs-sep', attrs: { 'aria-hidden': 'true' } }),
+          h('span', { class: 'rs' }, icon('send'), h('b', { text: 'Send on' }))
+        ),
+        row(training)
       );
       return block;
     }
-    const why = b.paused.gameplay
-      ? 'Moderators paused the relay for a moment. Practice stays open.'
+    const why: [IconName, string] = b.paused.gameplay
+      ? ['shield', 'Relay paused · practice open']
       : phase === 'CLOSING'
-        ? 'New reservations stop 90 seconds before the daily reset.'
+        ? ['clock', 'Reservations closed for today']
         : phase === 'PREPARING'
-          ? "Today's route is being prepared."
+          ? ['clock', "Today's route is being prepared"]
           : phase === 'CLOSED'
-            ? "Today's route has closed."
-            : 'Your official turn for today is done.';
+            ? ['lock', "Today's route has closed"]
+            : ['check', 'Your turn today is done'];
     block.append(
       big('Try the catch again', () =>
         res?.incoming ? this.hooks.onReplay() : this.hooks.onPractice()
       ),
-      note(why),
-      h('div', { class: 'row' }, training)
+      note(why[0], why[1]),
+      row(training)
     );
     return block;
   }
 
-  /** Three steps for newcomers: catch, send, come back. */
+  /** Four pictures for newcomers: place, catch, launch, stamps. */
   private stepsCard(): HTMLElement {
-    const step = (n: 1 | 2 | 3 | 4, text: string) =>
-      h('li', { class: 'step' }, tab(n), h('p', { text }));
     return h(
       'article',
-      { class: 'card' },
-      h('p', { class: 'eyebrow', text: 'How the relay works' }),
+      { class: 'card steps-card' },
       h(
-        'ol',
-        { class: 'steps' },
-        step(
-          1,
-          'Place the net and pick soft or firm. Three tries on one parcel.'
-        ),
-        step(
-          2,
-          'Stop it gently: a soft net needs room, a firm net gives a jolt.'
-        ),
-        step(3, 'Choose one of nine certified launches for the next player.'),
-        step(4, 'Watch your stamp travel. Twelve safe hands deliver it.')
-      )
+        'div',
+        { class: 'card-head' },
+        h('p', { class: 'eyebrow', text: 'How the relay works' }),
+        iconButton('help', 'How to play', () => this.hooks.onHowTo(), 'info')
+      ),
+      howSteps()
     );
   }
 
+  /** Yesterday's result (RR-ENG-003) as tokens; dismissible. */
   private recapCard(b: BootstrapResponse): HTMLElement | null {
     const y = b.yesterday;
     if (!y || local.dismissedRecap() === y.dayKey) return null;
-    const card = h('article', { class: 'card recap', label: 'Yesterday' });
-    const text = y.withdrawn
+    const spoken = y.withdrawn
       ? 'Yesterday’s journey was withdrawn.'
       : y.hopNumber
         ? `Yesterday: you were hand #${y.hopNumber}; your parcel reached ${plural(y.finalHops, 'safe hand')}${y.delivered ? ' and was delivered' : ''}.`
         : 'Yesterday you tried but did not send a parcel.';
+    const card = h('article', { class: 'card recap', label: 'Yesterday' });
     card.append(
       iconButton(
         'close',
@@ -615,8 +618,22 @@ export class Home {
         },
         'light close'
       ),
-      h('p', { class: 'eyebrow', text: `Yesterday · ${y.title}` }),
-      h('p', { attrs: { style: 'margin:6px 36px 0 0;font-weight:700' }, text })
+      h('p', { class: 'eyebrow', text: 'Yesterday' }),
+      h('p', { class: 'sr-only', text: `${y.title}. ${spoken}` }),
+      h(
+        'div',
+        { class: 'tally recap-row', attrs: { 'aria-hidden': 'true' } },
+        ...(y.withdrawn
+          ? [token('lock', '—', 'withdrawn', 'Withdrawn')]
+          : y.hopNumber
+            ? [
+                token('stamp', `#${y.hopNumber}`, 'you', ''),
+                h('i', { class: 'rs-sep' }),
+                token('route', y.finalHops, 'safe hands', ''),
+                y.delivered ? token('star', '✓', 'delivered', '', 'gold') : null,
+              ]
+            : [token('stampEmpty', '—', 'not sent', '')])
+      )
     );
     return card;
   }
@@ -647,11 +664,22 @@ export class Home {
     return h(
       'article',
       { class: 'card' },
-      h('p', { class: 'eyebrow', text: 'Your week' }),
-      h('p', {
-        attrs: { style: 'margin:4px 0 0;font-weight:700' },
-        text: `${plural(sent, 'parcel')} sent in the last seven days`,
-      }),
+      h(
+        'div',
+        { class: 'card-head' },
+        h('p', { class: 'eyebrow', text: 'Your week' }),
+        h(
+          'span',
+          {
+            class: 'mini-count',
+            label: `${plural(sent, 'parcel')} sent in the last seven days`,
+            role: 'img',
+          },
+          icon('stamp'),
+          h('b', { text: String(sent) }),
+          ' sent'
+        )
+      ),
       h('div', { class: 'passport' }, ...days)
     );
   }

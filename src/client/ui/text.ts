@@ -84,7 +84,10 @@ export const tensionWord = (t: number): string =>
 
 export type ReceiverCopy = {
   title: string;
+  /** One short visible line. */
   detail: string;
+  /** The whole story as a sentence, for screen readers. */
+  spoken: string;
   icon: IconName;
   tone: 'ok' | 'wait' | 'bad';
 };
@@ -96,58 +99,68 @@ export const receiverCopy = (
   mine: number | null
 ): ReceiverCopy => {
   const you = mine ? `You were safe hand #${mine}. ` : '';
+  const copy = (
+    title: string,
+    detail: string,
+    icon: IconName,
+    tone: ReceiverCopy['tone']
+  ): ReceiverCopy => ({
+    title,
+    detail,
+    spoken: `${you}${title}. ${detail}.`,
+    icon,
+    tone,
+  });
   switch (status) {
     case 'PENDING':
-      return {
-        title: 'Next receiver pending',
-        detail: `${you}Still waiting for another receiver. Nobody has reserved it yet.`,
-        icon: 'clock',
-        tone: 'wait',
-      };
+      return copy(
+        'Next receiver pending',
+        'Still waiting for another receiver',
+        'hourglass',
+        'wait'
+      );
     case 'AT_STATION':
-      return {
-        title: 'At the next station',
-        detail: `${you}Another player has it reserved right now.`,
-        icon: 'people',
-        tone: 'wait',
-      };
+      return copy(
+        'At the next station',
+        'Another player has it reserved',
+        'people',
+        'wait'
+      );
     case 'CONTINUED':
-      return {
-        title: `Your parcel reached safe hand #${hops}`,
-        detail: `${you}Another player caught it and sent it on.`,
-        icon: 'route',
-        tone: 'ok',
-      };
+      return copy(
+        `Your parcel reached safe hand #${hops}`,
+        'Another player caught it and sent it on',
+        'route',
+        'ok'
+      );
     case 'WAITING_AGAIN':
-      return {
-        title: 'Waiting again',
-        detail: `${you}A receiver let their reservation lapse, so it is back in the queue.`,
-        icon: 'refresh',
-        tone: 'wait',
-      };
+      return copy(
+        'Waiting again',
+        'A reservation lapsed, so it is back in the queue',
+        'refresh',
+        'wait'
+      );
     case 'DELIVERED':
-      return {
-        title: `Delivered after ${hops} safe hands`,
-        detail: `${you}The parcel reached its destination.`,
-        icon: 'star',
-        tone: 'ok',
-      };
+      return copy(
+        `Delivered after ${hops} safe hands`,
+        'It reached its destination',
+        'star',
+        'ok'
+      );
     case 'DAY_CLOSED':
-      return {
-        title: "The day's route closed",
-        detail: `${you}The day ended before another catch. Final length: ${hops}.`,
-        icon: 'calendar',
-        tone: 'wait',
-      };
+      return copy(
+        "The day's route closed",
+        `Final length: ${hops}`,
+        'calendar',
+        'wait'
+      );
     case 'UNAVAILABLE':
-      return {
-        title: 'This journey is unavailable',
-        detail: mine
-          ? `Historical hand #${mine}; the journey was withdrawn.`
-          : 'This journey was withdrawn.',
-        icon: 'lock',
-        tone: 'bad',
-      };
+      return copy(
+        'This journey is unavailable',
+        mine ? `Historical hand #${mine}; journey withdrawn` : 'It was withdrawn',
+        'lock',
+        'bad'
+      );
   }
 };
 
