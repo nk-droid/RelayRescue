@@ -183,12 +183,21 @@ const paintWall = (c: Ctx, L: Layout, look: Look, seed: () => number): void => {
   c.fillRect(0, 0, L.w, L.floorY);
 };
 
-const paintWindow = (
-  c: Ctx,
-  L: Layout,
-  look: Look,
-  seed: () => number
-): void => {
+/** The arched window's box in canvas pixels (shared by its layers). */
+export type WindowBox = {
+  x0: number;
+  x1: number;
+  top: number;
+  bot: number;
+  w: number;
+  arch: number;
+  frame: number;
+  /** Depth of the wall around the glass. */
+  rev: number;
+  k: number;
+};
+
+export const windowBox = (L: Layout): WindowBox => {
   const k = L.s / 400;
   const x0 = L.x(0.29);
   const x1 = L.x(0.71);
@@ -196,155 +205,131 @@ const paintWindow = (
   const top = L.y(0.97) - spare * 0.45;
   const bot = L.y(0.5);
   const w = x1 - x0;
-  const arch = w / 2;
-  const frame = 12 * k;
-  const path = (inset: number): void => {
-    c.beginPath();
-    c.moveTo(x0 + inset, bot - inset);
-    c.lineTo(x0 + inset, top + arch);
-    c.arc(x0 + w / 2, top + arch, arch - inset, Math.PI, 0);
-    c.lineTo(x1 - inset, bot - inset);
-    c.closePath();
-  };
+  return { x0, x1, top, bot, w, arch: w / 2, frame: 12 * k, rev: 9 * k, k };
+};
+
+const archPath = (c: Ctx, B: WindowBox, inset: number): void => {
+  const { x0, x1, top, bot, w, arch } = B;
+  c.beginPath();
+  c.moveTo(x0 + inset, bot - inset);
+  c.lineTo(x0 + inset, top + arch);
+  c.arc(x0 + w / 2, top + arch, arch - inset, Math.PI, 0);
+  c.lineTo(x1 - inset, bot - inset);
+  c.closePath();
+};
+
+/**
+ * The window set into a thick wall: a bevelled frame, a shaded reveal and
+ * an empty pane, so the far landscape layer shows through and can drift.
+ */
+const paintWindow = (c: Ctx, L: Layout, look: Look): void => {
+  const B = windowBox(L);
+  const { x0, x1, top, bot, w, arch, frame, rev, k } = B;
+  const path = (inset: number): void => archPath(c, B, inset);
   shadowed(
     c,
     k,
     () => {
       path(-frame);
       const g = c.createLinearGradient(x0, top, x1, bot);
-      g.addColorStop(0, '#FFF6E4');
-      g.addColorStop(1, '#E2CFAE');
+      g.addColorStop(0, '#FFF8EA');
+      g.addColorStop(1, '#DCC7A2');
       c.fillStyle = g;
       c.fill();
     },
-    14,
-    6
+    18,
+    9
   );
-  // Sky, hills and clouds.
-  const sky = c.createLinearGradient(0, top, 0, bot);
-  if (look.sky === 'day') {
-    sky.addColorStop(0, '#7FC6EE');
-    sky.addColorStop(1, '#D4F1FB');
-  } else if (look.sky === 'dusk') {
-    sky.addColorStop(0, '#F3A07E');
-    sky.addColorStop(0.6, '#FBD08F');
-    sky.addColorStop(1, '#FFE9BC');
-  } else {
-    sky.addColorStop(0, '#1C2C55');
-    sky.addColorStop(1, '#3E5A86');
-  }
+  // Bevel: a lit rim toward the light, a shaded rim away from it.
+  const bev = c.createLinearGradient(x0, top, x1, bot);
+  bev.addColorStop(0, 'rgba(255,255,255,0.9)');
+  bev.addColorStop(0.55, 'rgba(255,255,255,0.15)');
+  bev.addColorStop(1, 'rgba(120,85,40,0.45)');
+  c.strokeStyle = bev;
+  c.lineWidth = 2.6 * k;
+  path(-frame + 1.6 * k);
+  c.stroke();
+  // The reveal: the wall's thickness, darker under the arch.
   path(0);
-  c.fillStyle = sky;
+  const rg = c.createLinearGradient(0, top, 0, bot);
+  rg.addColorStop(0, '#B49467');
+  rg.addColorStop(0.45, '#D8C29B');
+  rg.addColorStop(1, '#F4E6CA');
+  c.fillStyle = rg;
   c.fill();
+  c.strokeStyle = 'rgba(110,80,40,0.35)';
+  c.lineWidth = 1.4 * k;
+  path(rev);
+  c.stroke();
+  // The glass is cut out; the landscape layer sits behind it.
   c.save();
-  path(0);
-  c.clip();
-  if (look.sky === 'night') {
-    c.fillStyle = '#FFF4D8';
-    for (let i = 0; i < 30; i += 1) {
-      c.globalAlpha = 0.4 + seed() * 0.6;
-      c.beginPath();
-      c.arc(
-        x0 + seed() * w,
-        top + seed() * (bot - top) * 0.7,
-        (0.6 + seed() * 1.3) * k,
-        0,
-        Math.PI * 2
-      );
-      c.fill();
-    }
-    c.globalAlpha = 1;
-    c.fillStyle = '#FBE7B0';
-    c.beginPath();
-    c.arc(x0 + w * 0.7, top + arch * 0.75, 13 * k, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = '#1C2C55';
-    c.beginPath();
-    c.arc(
-      x0 + w * 0.7 + 6 * k,
-      top + arch * 0.75 - 3 * k,
-      11 * k,
-      0,
-      Math.PI * 2
-    );
-    c.fill();
-  } else {
-    c.fillStyle = 'rgba(255,255,255,0.92)';
-    for (let i = 0; i < 3; i += 1) {
-      const cx = x0 + (0.18 + i * 0.32) * w;
-      const cy = top + arch * (0.6 + seed() * 0.7);
-      for (let j = 0; j < 4; j += 1) {
-        c.beginPath();
-        c.arc(
-          cx + (j - 1.5) * 8 * k,
-          cy - (j % 2) * 4 * k,
-          (6 + seed() * 4) * k,
-          0,
-          Math.PI * 2
-        );
-        c.fill();
-      }
-    }
-  }
-  const hill = (
-    base: number,
-    amp: number,
-    color: string,
-    phase: number
-  ): void => {
-    c.fillStyle = color;
-    c.beginPath();
-    c.moveTo(x0 - 4, bot);
-    for (let i = 0; i <= 20; i += 1) {
-      const t = i / 20;
-      c.lineTo(
-        x0 + t * w,
-        bot - base - Math.sin(t * Math.PI * 1.6 + phase) * amp - amp
-      );
-    }
-    c.lineTo(x1 + 4, bot);
-    c.closePath();
-    c.fill();
-  };
-  const night = look.sky === 'night';
-  hill(L.len(0.08), L.len(0.03), night ? '#2B4A63' : '#9CCBC0', 0.4);
-  hill(L.len(0.035), L.len(0.035), night ? '#23413A' : '#79BE72', 2.1);
-  hill(L.len(0.0), L.len(0.03), night ? '#1C3530' : '#5EA95A', 4.0);
+  c.globalCompositeOperation = 'destination-out';
+  path(rev);
+  c.fill();
   c.restore();
-  // Mullions and transom.
-  c.fillStyle = '#FFF3DC';
+  c.save();
+  path(rev);
+  c.clip();
+  // The reveal's shadow falling onto the pane.
+  const sh = c.createLinearGradient(0, top + rev, 0, top + rev + arch * 0.7);
+  sh.addColorStop(0, 'rgba(20,50,60,0.3)');
+  sh.addColorStop(1, 'rgba(20,50,60,0)');
+  c.fillStyle = sh;
+  c.fillRect(x0, top, w, arch * 0.7 + rev);
+  const sl = c.createLinearGradient(x0 + rev, 0, x0 + rev + 16 * k, 0);
+  sl.addColorStop(0, 'rgba(20,50,60,0.22)');
+  sl.addColorStop(1, 'rgba(20,50,60,0)');
+  c.fillStyle = sl;
+  c.fillRect(x0, top, rev + 16 * k, bot - top);
+  // Mullions and transom, each casting a small shadow on the view.
   const bar = 6 * k;
-  for (const t of [1 / 3, 2 / 3])
-    c.fillRect(
+  const bars: [number, number, number, number][] = [
+    ...[1 / 3, 2 / 3].map((t): [number, number, number, number] => [
       x0 + w * t - bar / 2,
       top + arch * 0.35,
       bar,
-      bot - top - arch * 0.35
-    );
-  c.fillRect(x0, top + arch + (bot - top - arch) * 0.32, w, bar);
-  c.save();
-  path(0);
-  c.clip();
-  c.strokeStyle = 'rgba(255,255,255,0.35)';
+      bot - top - arch * 0.35,
+    ]),
+    [x0, top + arch + (bot - top - arch) * 0.32, w, bar],
+  ];
+  c.fillStyle = 'rgba(20,50,60,0.22)';
+  for (const [bx, by, bw, bh] of bars)
+    c.fillRect(bx + 2.5 * k, by + 3 * k, bw, bh);
+  for (const [bx, by, bw, bh] of bars) {
+    c.fillStyle = '#FFF3DC';
+    c.fillRect(bx, by, bw, bh);
+    c.fillStyle = 'rgba(170,130,80,0.45)';
+    if (bw < bh) c.fillRect(bx + bw - 1.4 * k, by, 1.4 * k, bh);
+    else c.fillRect(bx, by + bh - 1.4 * k, bw, 1.4 * k);
+  }
+  c.strokeStyle = 'rgba(255,255,255,0.3)';
   c.lineWidth = 8 * k;
   c.beginPath();
   c.moveTo(x0 + w * 0.12, bot);
   c.lineTo(x0 + w * 0.42, top);
   c.stroke();
   c.restore();
-  // Sill with a little plant.
-  shadowed(c, k, () =>
-    clay(
-      c,
-      x0 - frame * 1.4,
-      bot - 2 * k,
-      w + frame * 2.8,
-      10 * k,
-      4 * k,
-      '#FFF6E4',
-      '#D9C29E'
-    )
+  // Sill: a lit top and a shaded front edge.
+  shadowed(
+    c,
+    k,
+    () =>
+      clay(
+        c,
+        x0 - frame * 1.4,
+        bot - 2 * k,
+        w + frame * 2.8,
+        10 * k,
+        4 * k,
+        '#FFF6E4',
+        '#E6D3B0'
+      ),
+    12,
+    7
   );
+  rr(c, x0 - frame * 1.4, bot + 6 * k, w + frame * 2.8, 6 * k, 2.5 * k);
+  c.fillStyle = '#C8AC80';
+  c.fill();
   pottedPlant(c, k, x0 + w * 0.82, bot - 2 * k, 0.8);
   if (look.extra === 'curtains') {
     for (const side of [-1, 1]) {
@@ -373,6 +358,209 @@ const paintWindow = (
       c.fill();
     }
   }
+};
+
+/**
+ * The view through the window: sky, clouds or stars and rolling hills,
+ * painted wider than the pane by `mx`/`my` so it can drift behind it.
+ */
+export const paintView = (
+  canvas: HTMLCanvasElement,
+  L: Layout,
+  theme: ThemeId,
+  mx: number,
+  my: number
+): void => {
+  const c = canvas.getContext('2d');
+  if (!c) return;
+  const look = LOOKS[theme];
+  const B = windowBox(L);
+  const { x0, x1, top, bot, w, arch, k } = B;
+  const seed = rng(theme.length * 131 + 7);
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  c.save();
+  c.translate(-(x0 - mx), -(top - my));
+  const X0 = x0 - mx;
+  const X1 = x1 + mx;
+  const T = top - my;
+  const BOT = bot + my;
+  const sky = c.createLinearGradient(0, top, 0, bot);
+  if (look.sky === 'day') {
+    sky.addColorStop(0, '#7FC6EE');
+    sky.addColorStop(1, '#D4F1FB');
+  } else if (look.sky === 'dusk') {
+    sky.addColorStop(0, '#F3A07E');
+    sky.addColorStop(0.6, '#FBD08F');
+    sky.addColorStop(1, '#FFE9BC');
+  } else {
+    sky.addColorStop(0, '#1C2C55');
+    sky.addColorStop(1, '#3E5A86');
+  }
+  c.fillStyle = sky;
+  c.fillRect(X0, T, X1 - X0, BOT - T);
+  if (look.sky === 'night') {
+    c.fillStyle = '#FFF4D8';
+    for (let i = 0; i < 40; i += 1) {
+      c.globalAlpha = 0.4 + seed() * 0.6;
+      c.beginPath();
+      c.arc(
+        X0 + seed() * (X1 - X0),
+        T + seed() * (bot - T) * 0.7,
+        (0.6 + seed() * 1.3) * k,
+        0,
+        Math.PI * 2
+      );
+      c.fill();
+    }
+    c.globalAlpha = 1;
+    c.fillStyle = '#FBE7B0';
+    c.beginPath();
+    c.arc(x0 + w * 0.7, top + arch * 0.75, 13 * k, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#1C2C55';
+    c.beginPath();
+    c.arc(
+      x0 + w * 0.7 + 6 * k,
+      top + arch * 0.75 - 3 * k,
+      11 * k,
+      0,
+      Math.PI * 2
+    );
+    c.fill();
+  } else {
+    c.fillStyle = 'rgba(255,255,255,0.92)';
+    for (let i = 0; i < 4; i += 1) {
+      const cx = X0 + (0.12 + i * 0.27) * (X1 - X0);
+      const cy = top + arch * (0.6 + seed() * 0.7);
+      for (let j = 0; j < 4; j += 1) {
+        c.beginPath();
+        c.arc(
+          cx + (j - 1.5) * 8 * k,
+          cy - (j % 2) * 4 * k,
+          (6 + seed() * 4) * k,
+          0,
+          Math.PI * 2
+        );
+        c.fill();
+      }
+    }
+  }
+  const hill = (
+    base: number,
+    amp: number,
+    color: string,
+    phase: number
+  ): void => {
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(X0, BOT);
+    for (let i = 0; i <= 28; i += 1) {
+      const t = i / 28;
+      const tw = (X0 + t * (X1 - X0) - x0) / w;
+      c.lineTo(
+        X0 + t * (X1 - X0),
+        bot - base - Math.sin(tw * Math.PI * 1.6 + phase) * amp - amp
+      );
+    }
+    c.lineTo(X1, BOT);
+    c.closePath();
+    c.fill();
+  };
+  const night = look.sky === 'night';
+  hill(L.len(0.08), L.len(0.03), night ? '#2B4A63' : '#9CCBC0', 0.4);
+  hill(L.len(0.035), L.len(0.035), night ? '#23413A' : '#79BE72', 2.1);
+  hill(L.len(0.0), L.len(0.03), night ? '#1C3530' : '#5EA95A', 4.0);
+  c.restore();
+};
+
+/** Where the light shafts are painted, in canvas pixels. */
+export const shaftBox = (
+  L: Layout
+): { x: number; y: number; w: number; h: number } => {
+  const B = windowBox(L);
+  const x = Math.floor(B.x0 - 20 * B.k);
+  const y = Math.floor(B.top + B.arch * 0.3);
+  return {
+    x,
+    y,
+    w: Math.ceil(B.x1 + L.len(0.32) - x),
+    h: Math.ceil(L.h - y),
+  };
+};
+
+/**
+ * Light falling through the panes onto the floor: soft slanted beams and a
+ * pool on the rug, added on top of the room.
+ */
+export const paintShafts = (
+  canvas: HTMLCanvasElement,
+  L: Layout,
+  theme: ThemeId
+): void => {
+  const c = canvas.getContext('2d');
+  if (!c) return;
+  const box = shaftBox(L);
+  const B = windowBox(L);
+  const sky = LOOKS[theme].sky;
+  const rgb =
+    sky === 'night'
+      ? '170,200,255'
+      : sky === 'dusk'
+        ? '255,196,130'
+        : '255,244,214';
+  const power = sky === 'night' ? 0.55 : 1;
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  c.save();
+  c.translate(-box.x, -box.y);
+  const floorAt = L.floorY + (L.h - L.floorY) * 0.55;
+  const drop = floorAt - B.bot;
+  const slant = L.len(0.16);
+  const panes = [0, 1, 2].map((i) => ({
+    a: B.x0 + B.rev + ((B.w - B.rev * 2) * i) / 3 + 4 * B.k,
+    b: B.x0 + B.rev + ((B.w - B.rev * 2) * (i + 1)) / 3 - 4 * B.k,
+  }));
+  // Beams start faint inside the pane and are brightest past the sill,
+  // so the view itself never washes out.
+  const startY = B.bot - (B.bot - B.top) * 0.22;
+  const sill = (B.bot + 14 * B.k - startY) / (floorAt - startY);
+  for (const [i, p] of panes.entries()) {
+    for (let layer = 0; layer < 4; layer += 1) {
+      const grow = layer * 7 * B.k;
+      const g = c.createLinearGradient(0, startY, 0, floorAt);
+      const a = (0.07 - layer * 0.012) * power * (i === 1 ? 1.1 : 1);
+      g.addColorStop(0, `rgba(${rgb},0)`);
+      g.addColorStop(Math.min(0.5, sill), `rgba(${rgb},${a.toFixed(3)})`);
+      g.addColorStop(0.65, `rgba(${rgb},${(a * 0.6).toFixed(3)})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(p.a - grow * 0.4, startY);
+      c.lineTo(p.b + grow * 0.4, startY);
+      c.lineTo(
+        p.b + slant + (p.b - p.a) * 0.35 + grow,
+        startY + drop + 40 * B.k
+      );
+      c.lineTo(
+        p.a + slant - (p.b - p.a) * 0.1 - grow,
+        startY + drop + 40 * B.k
+      );
+      c.closePath();
+      c.fill();
+    }
+  }
+  // A warm pool where the beams land.
+  const px = (B.x0 + B.x1) / 2 + slant * 1.1;
+  const pool = c.createRadialGradient(px, floorAt, 0, px, floorAt, B.w * 0.8);
+  pool.addColorStop(0, `rgba(${rgb},${(0.2 * power).toFixed(3)})`);
+  pool.addColorStop(1, `rgba(${rgb},0)`);
+  c.save();
+  c.translate(px, floorAt);
+  c.scale(1, 0.32);
+  c.translate(-px, -floorAt);
+  c.fillStyle = pool;
+  c.fillRect(px - B.w, floorAt - B.w, B.w * 2, B.w * 2);
+  c.restore();
+  c.restore();
 };
 
 const pottedPlant = (
@@ -487,84 +675,151 @@ const heartLeaf = (c: Ctx, size: number, dark: boolean): void => {
   c.fill();
 };
 
-/** Trailing pothos from the top corners: a few deliberate vines. */
-const paintIvy = (c: Ctx, L: Layout, seed: () => number): void => {
+/** Offset from the corner, length in world units, and curl of each vine. */
+const VINES: [number, number, number][] = [
+  [10, 0.46, 0.6],
+  [34, 0.32, -0.4],
+  [58, 0.2, 0.9],
+];
+
+/**
+ * One hanging pothos vine in its own small canvas, so it can sit on a
+ * parallax layer and sway about its anchor on the ceiling beam.
+ */
+export type VinePiece = {
+  side: 'left' | 'right';
+  v: number;
+  /** Canvas box in room pixels. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Anchor (pivot) in room pixels. */
+  ax: number;
+  ay: number;
+  len: number;
+};
+
+const vineShape = (L: Layout, side: 'left' | 'right', v: number) => {
   const k = L.s / 400;
-  const corner = (side: 'left' | 'right'): void => {
-    const dir = side === 'left' ? 1 : -1;
-    const edge = side === 'left' ? 0 : L.w;
-    const beam = Math.max(14 * k, L.h * 0.02);
-    const vines: [number, number, number][] = [
-      [10, 0.46, 0.6],
-      [34, 0.32, -0.4],
-      [58, 0.2, 0.9],
-    ];
-    // Tall phone rooms have spare wall above the world: let vines use it.
-    const headroom = Math.max(0, L.floorY - L.s - beam);
-    vines.forEach(([offset, lenW, sway], v) => {
-      const x0 = edge + dir * offset * k;
-      const y0 = beam * 0.6;
-      const len = L.len(lenW) + headroom * (lenW / 0.46) * 0.32;
-      const x1 = x0 + dir * (18 + sway * 14) * k;
-      const c1 = { x: x0 + dir * 26 * k, y: y0 + len * 0.3 };
-      const c2 = { x: x1 - dir * 22 * k * sway, y: y0 + len * 0.7 };
-      const end = { x: x1, y: y0 + len };
-      const at = (t: number): { x: number; y: number } => {
-        const u = 1 - t;
-        return {
-          x:
-            u * u * u * x0 +
-            3 * u * u * t * c1.x +
-            3 * u * t * t * c2.x +
-            t * t * t * end.x,
-          y:
-            u * u * u * y0 +
-            3 * u * u * t * c1.y +
-            3 * u * t * t * c2.y +
-            t * t * t * end.y,
-        };
-      };
-      c.strokeStyle = '#2F6B2C';
-      c.lineWidth = Math.max(1.2, 2.2 * k);
-      c.lineCap = 'round';
-      c.beginPath();
-      c.moveTo(x0, y0);
-      c.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
-      c.stroke();
-      const count = Math.max(3, Math.round((len / L.s) * 13));
-      for (let i = 1; i <= count; i += 1) {
-        const t = i / count;
-        const p = at(t);
-        const q = at(Math.min(1, t + 0.02));
-        const tangent = Math.atan2(q.y - p.y, q.x - p.x);
-        const out = i % 2 === 0 ? 1 : -1;
-        const size = (17 + seed() * 6 - t * 5) * k;
-        // A short petiole, then the leaf hanging outward and down.
-        const angle = tangent - Math.PI / 2 + out * (0.95 + seed() * 0.35);
-        const px = p.x + Math.cos(tangent + (out * Math.PI) / 2) * 4 * k;
-        const py = p.y + Math.sin(tangent + (out * Math.PI) / 2) * 4 * k;
-        c.strokeStyle = '#3B7A33';
-        c.lineWidth = Math.max(0.8, 1.4 * k);
-        c.beginPath();
-        c.moveTo(p.x, p.y);
-        c.lineTo(px, py);
-        c.stroke();
-        c.save();
-        c.translate(px, py);
-        c.rotate(angle);
-        c.shadowColor = 'rgba(10,40,30,0.25)';
-        c.shadowBlur = 3 * k;
-        c.shadowOffsetY = 1.5 * k;
-        heartLeaf(c, size, (i + v) % 3 === 0);
-        c.restore();
-      }
-      // A last small leaf at the very tip.
-      c.save();
-      c.translate(end.x, end.y);
-      c.rotate(-0.15 * dir);
-      heartLeaf(c, 9 * k, false);
-      c.restore();
+  const dir = side === 'left' ? 1 : -1;
+  const edge = side === 'left' ? 0 : L.w;
+  const beam = Math.max(14 * k, L.h * 0.02);
+  const [offset, lenW, sway] = VINES[v] ?? [10, 0.46, 0.6];
+  // Tall phone rooms have spare wall above the world: let vines use it.
+  const headroom = Math.max(0, L.floorY - L.s - beam);
+  const x0 = edge + dir * offset * k;
+  const y0 = beam * 0.6;
+  const len = L.len(lenW) + headroom * (lenW / 0.46) * 0.32;
+  const x1 = x0 + dir * (18 + sway * 14) * k;
+  const c1 = { x: x0 + dir * 26 * k, y: y0 + len * 0.3 };
+  const c2 = { x: x1 - dir * 22 * k * sway, y: y0 + len * 0.7 };
+  const end = { x: x1, y: y0 + len };
+  return { k, dir, edge, beam, x0, y0, len, c1, c2, end };
+};
+
+export const vinePieces = (L: Layout): VinePiece[] => {
+  const out: VinePiece[] = [];
+  for (const side of ['left', 'right'] as const) {
+    VINES.forEach((_, v) => {
+      const g = vineShape(L, side, v);
+      const xs = [g.x0, g.end.x, g.c1.x, g.c2.x];
+      if (v === 0)
+        xs.push(g.edge - g.dir * 12 * g.k, g.edge + g.dir * 72 * g.k);
+      const pad = 34 * g.k;
+      const left = Math.floor(Math.min(...xs) - pad);
+      const right = Math.ceil(Math.max(...xs) + pad);
+      out.push({
+        side,
+        v,
+        x: left,
+        y: 0,
+        w: right - left,
+        h: Math.ceil(g.y0 + g.len + pad),
+        ax: g.x0,
+        ay: g.y0,
+        len: g.len,
+      });
     });
+  }
+  return out;
+};
+
+/** Paints one vine (and, for the first, the cluster at the beam). */
+export const paintVine = (
+  canvas: HTMLCanvasElement,
+  L: Layout,
+  piece: VinePiece
+): void => {
+  const c = canvas.getContext('2d');
+  if (!c) return;
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  c.save();
+  c.translate(-piece.x, -piece.y);
+  const { side, v } = piece;
+  const { k, dir, edge, beam, x0, y0, len, c1, c2, end } = vineShape(
+    L,
+    side,
+    v
+  );
+  const seed = rng(977 + (side === 'left' ? 0 : 50) + v * 7);
+  const at = (t: number): { x: number; y: number } => {
+    const u = 1 - t;
+    return {
+      x:
+        u * u * u * x0 +
+        3 * u * u * t * c1.x +
+        3 * u * t * t * c2.x +
+        t * t * t * end.x,
+      y:
+        u * u * u * y0 +
+        3 * u * u * t * c1.y +
+        3 * u * t * t * c2.y +
+        t * t * t * end.y,
+    };
+  };
+  c.strokeStyle = '#2F6B2C';
+  c.lineWidth = Math.max(1.2, 2.2 * k);
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(x0, y0);
+  c.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y);
+  c.stroke();
+  const count = Math.max(3, Math.round((len / L.s) * 13));
+  for (let i = 1; i <= count; i += 1) {
+    const t = i / count;
+    const p = at(t);
+    const q = at(Math.min(1, t + 0.02));
+    const tangent = Math.atan2(q.y - p.y, q.x - p.x);
+    const out = i % 2 === 0 ? 1 : -1;
+    const size = (17 + seed() * 6 - t * 5) * k;
+    // A short petiole, then the leaf hanging outward and down.
+    const angle = tangent - Math.PI / 2 + out * (0.95 + seed() * 0.35);
+    const px = p.x + Math.cos(tangent + (out * Math.PI) / 2) * 4 * k;
+    const py = p.y + Math.sin(tangent + (out * Math.PI) / 2) * 4 * k;
+    c.strokeStyle = '#3B7A33';
+    c.lineWidth = Math.max(0.8, 1.4 * k);
+    c.beginPath();
+    c.moveTo(p.x, p.y);
+    c.lineTo(px, py);
+    c.stroke();
+    c.save();
+    c.translate(px, py);
+    c.rotate(angle);
+    // Leaves sit off the wall: a deeper, softer shadow below each.
+    c.shadowColor = 'rgba(10,40,30,0.32)';
+    c.shadowBlur = 5 * k;
+    c.shadowOffsetY = 3 * k;
+    heartLeaf(c, size, (i + v) % 3 === 0);
+    c.restore();
+  }
+  // A last small leaf at the very tip.
+  c.save();
+  c.translate(end.x, end.y);
+  c.rotate(-0.15 * dir);
+  heartLeaf(c, 9 * k, false);
+  c.restore();
+  if (v === 0) {
     // A tidy cluster where the vines hang from the beam.
     for (const [dx, rot, sz, dark] of [
       [8, -0.5, 20, true],
@@ -574,12 +829,34 @@ const paintIvy = (c: Ctx, L: Layout, seed: () => number): void => {
       c.save();
       c.translate(edge + dir * dx * k, beam * 0.5);
       c.rotate(rot * dir);
+      c.shadowColor = 'rgba(10,40,30,0.3)';
+      c.shadowBlur = 4 * k;
+      c.shadowOffsetY = 2 * k;
       heartLeaf(c, sz * k, dark);
       c.restore();
     }
-  };
-  corner('left');
-  corner('right');
+  }
+  c.restore();
+};
+
+/** A soft dark pool where something rests on the floor. */
+const contact = (
+  c: Ctx,
+  cx: number,
+  y: number,
+  w: number,
+  strength = 0.34
+): void => {
+  c.save();
+  c.translate(cx, y);
+  c.scale(1, 0.16);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, w / 2);
+  g.addColorStop(0, `rgba(40,25,10,${strength})`);
+  g.addColorStop(0.6, `rgba(40,25,10,${(strength * 0.45).toFixed(3)})`);
+  g.addColorStop(1, 'rgba(40,25,10,0)');
+  c.fillStyle = g;
+  c.fillRect(-w / 2, -w / 2, w, w);
+  c.restore();
 };
 
 /** Thread spools, plates or crates on a wooden wall shelf. */
@@ -769,21 +1046,24 @@ const paintCabinet = (
   }
 };
 
+const boxesFor = (
+  side: 'left' | 'right'
+): [number, number, number, number][] =>
+  side === 'left'
+    ? [
+        [-0.06, 0.0, 0.16, 0.13],
+        [0.08, 0.0, 0.12, 0.1],
+        [-0.03, 0.13, 0.13, 0.1],
+      ]
+    : [
+        [0.9, 0.0, 0.16, 0.13],
+        [0.8, 0.0, 0.12, 0.1],
+        [0.9, 0.13, 0.13, 0.1],
+      ];
+
 const paintBoxes = (c: Ctx, L: Layout, side: 'left' | 'right'): void => {
   const k = L.s / 400;
-  const boxes: [number, number, number, number][] =
-    side === 'left'
-      ? [
-          [-0.06, 0.0, 0.16, 0.13],
-          [0.08, 0.0, 0.12, 0.1],
-          [-0.03, 0.13, 0.13, 0.1],
-        ]
-      : [
-          [0.9, 0.0, 0.16, 0.13],
-          [0.8, 0.0, 0.12, 0.1],
-          [0.9, 0.13, 0.13, 0.1],
-        ];
-  for (const [xw, yw, ww, hw] of boxes) {
+  for (const [xw, yw, ww, hw] of boxesFor(side)) {
     const x = L.x(xw);
     const w = L.len(ww);
     const h = L.len(hw);
@@ -913,8 +1193,15 @@ const paintFloor = (c: Ctx, L: Layout): void => {
     c.lineTo(L.w, y);
     c.stroke();
   }
-  // Baseboard.
+  // Baseboard, with the floor darkening where it meets the wall.
+  const seam = c.createLinearGradient(0, L.floorY, 0, L.floorY + 16 * k);
+  seam.addColorStop(0, 'rgba(70,35,10,0.3)');
+  seam.addColorStop(1, 'rgba(70,35,10,0)');
+  c.fillStyle = seam;
+  c.fillRect(0, L.floorY, L.w, 16 * k);
   clay(c, -4, L.floorY - 9 * k, L.w + 8, 11 * k, 0, '#E2A56B', '#A86A3A');
+  c.fillStyle = 'rgba(90,50,20,0.35)';
+  c.fillRect(-4, L.floorY + 1 * k, L.w + 8, 1.5 * k);
   // The stitched coral rug, in perspective.
   const backY = L.floorY + depth * 0.08;
   const frontY = L.h + depth * 0.2;
@@ -971,7 +1258,7 @@ export const paintBackdrop = (
   const seed = rng(theme.length * 977 + (side === 'left' ? 1 : 2));
   c.clearRect(0, 0, L.w, L.h);
   paintWall(c, L, look, seed);
-  paintWindow(c, L, look, seed);
+  paintWindow(c, L, look);
   // Props sit on the wall opposite the launcher.
   const far = side === 'left';
   const px0 = far ? 0.76 : -0.02;
@@ -982,10 +1269,14 @@ export const paintBackdrop = (
   pottedPlant(c, L.s / 400, L.x((px0 + px1) / 2), L.y(0.35), 1.15);
   if (look.extra === 'map') paintRouteMap(c, L, far ? 0.16 : 0.84, 0.9);
   paintBoxes(c, L, side);
-  paintIvy(c, L, seed);
   if (look.extra === 'bunting') paintBunting(c, L, seed);
   if (look.extra === 'lights') paintLights(c, L);
   paintFloor(c, L);
+  // Things that stand on the floor press a dark pool into it.
+  contact(c, L.x((px0 + px1) / 2), L.floorY + 2, L.len(px1 - px0) * 1.15, 0.4);
+  for (const [xw, yw, ww] of boxesFor(side)) {
+    if (yw === 0) contact(c, L.x(xw + ww / 2), L.floorY + 2, L.len(ww) * 1.3);
+  }
   if (look.tint) {
     c.fillStyle = look.tint;
     c.fillRect(0, 0, L.w, L.h);
