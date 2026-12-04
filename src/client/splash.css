@@ -19,6 +19,20 @@
 [hidden] {
   display: none !important;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
 html,
 body {
   margin: 0;
@@ -116,7 +130,18 @@ body {
   height: auto;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
 }
-.date {
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.date,
+.tok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
   padding: 3px 12px;
   border-radius: 999px;
   background: var(--cream);
@@ -126,10 +151,29 @@ body {
   font-size: 13px;
   font-weight: 800;
 }
+.tok {
+  padding-left: 7px;
+}
+.tok .icon {
+  color: var(--teal-deep);
+}
+.tok.gold .icon {
+  color: #e5b52e;
+}
+.tok b {
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 900;
+}
+.tok small {
+  font-size: 12px;
+  font-weight: 800;
+  color: #5d6b66;
+}
 .scene {
   position: relative;
   flex: 1;
-  min-height: 150px;
+  min-height: 124px;
   max-height: 210px;
   border-radius: 22px;
   overflow: hidden;
@@ -304,43 +348,77 @@ body {
   border-radius: 16px;
   pointer-events: none;
 }
-.eyebrow {
-  margin: 0;
-  font-family: var(--display);
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--teal-deep);
-}
 h1 {
-  margin: 4px 0 6px;
+  position: relative;
+  z-index: 1;
+  margin: 0 0 8px;
   font-family: var(--display);
-  font-size: 22px;
+  font-size: 21px;
   line-height: 1.15;
   font-weight: 900;
 }
-.rule {
+.badges {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: 0;
 }
-.rule span {
-  display: inline-block;
-  padding: 4px 12px;
+.badge,
+.rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 11px 3px 6px;
   border-radius: 999px;
-  background: #d4efe8;
-  color: var(--teal-deep);
   font-size: 13px;
   font-weight: 800;
+  white-space: nowrap;
 }
-.count {
-  display: inline-block;
-  margin: 8px 0 0;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #eefbe7, #d2efc3);
-  color: #22572a;
-  font-weight: 800;
-  font-size: 14px;
+.badge {
+  background: linear-gradient(180deg, #fff6d6, #fde7a8);
+  color: #6b4a06;
+  font-family: var(--display);
+}
+.badge > .icon {
+  color: #2556b5;
+}
+.badge .meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+.badge .meter .icon {
+  width: 12px;
+  height: 12px;
+  align-self: center;
+  color: var(--felt-2);
+}
+.badge .meter i {
+  display: block;
+  width: 5px;
+  border: 2px solid var(--felt-2);
+  border-radius: 2px;
+}
+.badge .meter i.b1 {
+  height: 7px;
+}
+.badge .meter i.b2 {
+  height: 10px;
+}
+.badge .meter i.b3 {
+  height: 13px;
+}
+.badge .meter i.on {
+  background: var(--felt-2);
+}
+.rule {
+  background: #d4efe8;
+  color: var(--teal-deep);
+  white-space: normal;
 }
 .play {
   position: relative;
@@ -348,7 +426,7 @@ h1 {
   display: block;
   width: 100%;
   min-height: 54px;
-  margin-top: 12px;
+  margin-top: 14px;
   border: 0;
   border-radius: 999px;
   font: 900 19px/1 var(--display);
@@ -374,14 +452,44 @@ h1 {
   outline: 3px solid var(--felt);
   outline-offset: 3px;
 }
+.strip,
 .note {
   position: relative;
   z-index: 1;
-  margin: 10px 0 0;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-family: var(--display);
   font-size: 13px;
-  font-weight: 700;
-  color: #5d6b66;
+  font-weight: 900;
+  color: var(--teal-deep);
+}
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.step .icon {
+  width: 20px;
+  height: 20px;
+}
+.sep {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-top: 2px solid #8fa39b;
+  border-right: 2px solid #8fa39b;
+  transform: rotate(45deg);
+}
+.note {
+  font-family: inherit;
+  font-weight: 800;
+  color: #4f5d58;
+}
+.note .icon {
+  color: var(--teal-deep);
 }
 @media (prefers-reduced-motion: reduce) {
   .flyer {

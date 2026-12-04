@@ -1,7 +1,15 @@
-import type { Material, MaterialId } from '../../shared/core/types.ts';
+import type { Material } from '../../shared/core/types.ts';
 import { formatCountdown } from '../../shared/dates.ts';
 import { h, icon } from './dom.ts';
 import type { IconName } from './icons.ts';
+import {
+  FRAGILITY_WORD,
+  MATERIAL_ICON,
+  MATERIAL_NAME,
+  fragility,
+} from './materials.ts';
+
+export { MATERIAL_ICON, MATERIAL_NAME, fragility };
 
 /**
  * Small game artifacts that stand in for sentences: parcel badges, try
@@ -20,24 +28,6 @@ const art = (viewBox: string, cls: string, inner: string): SVGSVGElement => {
   el.innerHTML = inner;
   return el;
 };
-
-export const MATERIAL_NAME: Record<MaterialId, string> = {
-  padded: 'Padded',
-  porcelain: 'Porcelain',
-  heavy: 'Heavy',
-};
-
-export const MATERIAL_ICON: Record<MaterialId, IconName> = {
-  padded: 'cushion',
-  porcelain: 'fragile',
-  heavy: 'weight',
-};
-
-/** 1 sturdy to 3 very fragile, read from the parcel's shock limit. */
-export const fragility = (m: Material): 1 | 2 | 3 =>
-  m.safeShock < 3.2 ? 3 : m.safeShock < 3.6 ? 2 : 1;
-
-const FRAGILITY_WORD = ['', 'sturdy', 'delicate', 'very fragile'] as const;
 
 /** Three bars, filled up to the level and hollow after it. */
 export const fragilityMeter = (level: 1 | 2 | 3): HTMLElement =>

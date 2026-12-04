@@ -14,7 +14,11 @@
           <img src="/assets/envelope.svg" alt="" width="40" height="30" />
           <span>Relay Rescue</span>
         </div>
-        <span class="date" id="date">Daily parcel relay</span>
+        <div class="chips">
+          <span class="date" id="date">Daily parcel relay</span>
+          <span class="tok" id="hops" hidden></span>
+          <span class="tok gold" id="delivered" hidden></span>
+        </div>
       </header>
       <div class="scene" aria-hidden="true">
         <div class="window"><i></i></div>
@@ -42,21 +46,28 @@
         </div>
         <img class="cradle" src="/assets/cradle.svg" alt="" />
         <div class="rug"></div>
-        <span class="tab"><b>1</b> Incoming</span>
+        <span class="tab" id="tab"><b>1</b> Incoming</span>
       </div>
       <section class="card">
-        <p class="eyebrow" id="eyebrow">Today's parcel</p>
         <h1 id="title">Catch a parcel, then send it on</h1>
-        <p class="rule">
-          <span id="rule">One shared parcel route per day</span>
+        <p class="badges">
+          <span class="badge" id="material" hidden></span>
+          <span class="rule"><i id="ruleIcon"></i><span id="rule">One shared parcel route per day</span></span>
         </p>
-        <p class="count" id="count" hidden></p>
         <button id="play" class="play" type="button">
           Catch today's parcel
         </button>
-        <p class="note" id="note">
-          Catch what someone sent. Give the next person a fair chance.
+        <p class="strip" id="strip">
+          <span class="step" data-icon="netSoft" aria-hidden="true">Catch</span>
+          <i class="sep" aria-hidden="true"></i>
+          <span class="step" data-icon="launch" aria-hidden="true">Send</span>
+          <i class="sep" aria-hidden="true"></i>
+          <span class="step" data-icon="stamp" aria-hidden="true">Stamp</span>
+          <span class="sr-only">
+            Catch what someone sent. Give the next person a fair chance.
+          </span>
         </p>
+        <p class="note" id="note" hidden></p>
       </section>
     </main>
     <script type="module" src="splash.ts"></script>
