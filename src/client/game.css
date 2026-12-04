@@ -3639,7 +3639,6 @@ details.more summary {
     background-color 0.2s,
     filter 0.2s,
     opacity 0.2s;
-  will-change: transform;
 }
 
 .btn:active,
@@ -3718,15 +3717,16 @@ details.more summary {
     filter: brightness(1.03);
   }
 
-  .btn:not([disabled]):active,
-  .icon-btn:active,
-  .tile:active {
+  .btn:not([disabled]):active {
+    transform: translateY(4px);
     filter: none;
   }
-}
 
-.btn[disabled] {
-  transform: translateY(2px);
+  .icon-btn:active,
+  .tile:active {
+    transform: translateY(3px);
+    filter: none;
+  }
 }
 
 /* Pills, chips and tabs pop in as they change. */
