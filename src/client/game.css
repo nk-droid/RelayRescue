@@ -2793,6 +2793,10 @@ kbd {
   height: 16px;
 }
 
+.sheet-inner > .kind-chip {
+  justify-self: start;
+}
+
 .kind-chip.best {
   background: linear-gradient(180deg, #fff2bd, var(--yellow));
   color: #6e4f05;
@@ -3149,9 +3153,20 @@ details.more summary {
   margin: 0;
 }
 
+.tally.three {
+  gap: 6px;
+}
+
 .tally.three .tok {
   flex: 1;
   min-width: 0;
+  column-gap: 5px;
+  padding: 6px 8px 6px 7px;
+}
+
+.tally.three .tok .icon {
+  width: 20px;
+  height: 20px;
 }
 
 .tally.three .tok small {
