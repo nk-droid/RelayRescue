@@ -462,11 +462,13 @@ export class Home {
           'div',
           {},
           h('h2', { text: title }),
-          reason === 'ATTEMPTS' ? tryPips(0) : null,
+          reason === 'ATTEMPTS' ? tryPips(0, 3, false) : null,
           h('p', {
             text: p.replacementAllowed
               ? 'A moderator withdrew it. Reserve a replacement.'
-              : 'This catch is practice now.',
+              : reason === 'LEASE' || caught
+                ? 'This catch is practice now.'
+                : 'Practice is open.',
           })
         )
       );
