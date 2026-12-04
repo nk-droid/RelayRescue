@@ -187,13 +187,13 @@ export const createInternal = (deps: Deps): Hono => {
           name: 'setupForm',
           form: {
             title: 'Relay Rescue daily posts',
-            description: `One post per day at 00:00 UTC (05:30 IST); players see the reset in their local time. Example title: "${titleFor(manifest)}". Posting can be paused at any time; history is kept.`,
+            description: `One post a day at 00:00 UTC (05:30 IST). Example: "${titleFor(manifest)}". Pausing keeps history.`,
             acceptLabel: 'Save',
             fields: [
               {
                 type: 'boolean',
                 name: 'postingEnabled',
-                label: 'Post a new parcel every day at 00:00 UTC',
+                label: 'Post a new parcel daily at 00:00 UTC',
                 defaultValue: settings.postingEnabled,
               },
               {
@@ -205,7 +205,7 @@ export const createInternal = (deps: Deps): Hono => {
               {
                 type: 'boolean',
                 name: 'gameplayPaused',
-                label: 'Pause official relay play (practice stays open)',
+                label: 'Pause official play (practice stays open)',
                 defaultValue: settings.gameplayPaused,
               },
             ],
