@@ -1747,17 +1747,23 @@ export class Play {
     if (s?.kind !== 'training' || !s.tutorial) return;
     this.coachStep = step;
     const ghost = this.ghostOf(s.parcel);
-    const steps: Record<number, [string, string]> = {
+    const steps: Record<number, [IconName, string, string, string]> = {
       1: [
+        'move',
         'Place the net',
+        'Match the glowing ghost net',
         'Drag the round handle (or use the arrow keys) so the net sits where the glowing ghost net is.',
       ],
       2: [
+        'netSoft',
         'Choose soft or firm',
+        `Ghost uses ${tensionWord(ghost.tension).toLowerCase()} · ${ghost.tension}`,
         `A soft net needs room to stop a parcel; a firm net jolts it. The ghost uses ${tensionWord(ghost.tension).toLowerCase()} (${ghost.tension}).`,
       ],
       3: [
+        'target',
         'Press Ready',
+        'Steer while it flies',
         'The parcel flies from the launcher. You can keep steering while it flies.',
       ],
     };
@@ -1769,15 +1775,20 @@ export class Play {
     }
     replace(
       this.coachBox,
-      h('span', { class: 'step', text: `Step ${step} of 3` }),
-      h('b', { text: text[0] }),
-      h('p', { text: text[1] }),
       h(
         'div',
-        { class: 'row' },
+        { class: 'coach-head' },
+        h(
+          'span',
+          { class: 'coach-dots', role: 'img', label: `Step ${step} of 3` },
+          ...[1, 2, 3].map((i) =>
+            h('i', { class: i === step ? 'on' : i < step ? 'done' : '' })
+          )
+        ),
         h('button', {
           class: 'link-btn',
-          text: 'Skip tutorial',
+          text: 'Skip',
+          label: 'Skip tutorial',
           onClick: () => {
             local.setTutorialDone();
             track('tutorial_completed', 'skipped');
@@ -1787,9 +1798,24 @@ export class Play {
             this.room?.setGhost(null);
             this.readyBtn.focus();
           },
-        }),
+        })
+      ),
+      h(
+        'div',
+        { class: 'coach-body' },
+        h('span', { class: 'coach-ic' }, icon(text[0])),
+        h(
+          'span',
+          {},
+          h('b', { text: text[1] }),
+          h('small', { text: text[2], attrs: { 'aria-hidden': 'true' } }),
+          h('span', { class: 'sr-only', text: text[3] })
+        ),
         step < 3
-          ? button('Next', 'secondary', () => this.coach(step + 1))
+          ? button('Next', 'secondary', () => this.coach(step + 1), {
+              icon: 'right',
+              class: 'coach-next',
+            })
           : null
       )
     );
