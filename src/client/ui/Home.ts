@@ -206,7 +206,7 @@ export class Home {
       h(
         'nav',
         { class: 'tiles flat', label: 'More' },
-        tile('help', 'Help', () => this.hooks.onHowTo(), 'How to play'),
+        tile('help', 'Help', () => this.hooks.onHowTo(), 'Help: how to play'),
         b.user.signedIn
           ? tile('calendar', 'My week', () => this.hooks.onHistory())
           : null,
@@ -554,7 +554,7 @@ export class Home {
         row(
           button('Replay', 'secondary', () => this.hooks.onReplay(), {
             icon: 'practice',
-            label: 'Try the catch again',
+            label: 'Replay: try the catch again',
           }),
           training,
           button('Share', 'secondary', () => this.hooks.onShare(), {

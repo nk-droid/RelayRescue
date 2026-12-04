@@ -347,7 +347,7 @@ export class App {
               m.close();
               void this.startTraining(true);
             },
-            { icon: 'practice', label: 'Training first' }
+            { icon: 'practice', label: 'Train first with a training catch' }
           ),
           button(
             'Skip',

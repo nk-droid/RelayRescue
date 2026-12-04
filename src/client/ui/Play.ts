@@ -1141,7 +1141,7 @@ export class Play {
                 () => this.hooks.onTraining(),
                 {
                   icon: 'practice',
-                  label: 'Another training parcel',
+                  label: 'Train again on another training parcel',
                 }
               )
             )
@@ -1625,7 +1625,7 @@ export class Play {
               () =>
                 this.setup &&
                 this.hooks.onReplay(this.setup, s.manifest, this.stampsOf(s)),
-              { icon: 'practice', label: 'Try the catch again' }
+              { icon: 'practice', label: 'Replay: try the catch again' }
             )
           : null,
         button('Share', 'secondary', () => this.hooks.onShare(share), {
