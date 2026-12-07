@@ -150,8 +150,18 @@ export const createInternal = (deps: Deps): Hono => {
 
   internal.post('/triggers/upgrade', async (c) => {
     try {
-      await ensureManifest(deps, today());
-      await publishDay(deps, today());
+      const day = today();
+      await ensureManifest(deps, day);
+      const pub = await publishDay(deps, day);
+      const settings = await getSettings(deps);
+      await logOp(deps, 'upgraded', {
+        day,
+        postingEnabled: settings.postingEnabled,
+        postingPaused: settings.postingPaused,
+        state: pub.state,
+        postId: pub.postId,
+        ...(pub.skipped ? { skipped: pub.skipped } : {}),
+      });
     } catch (error) {
       await logOp(deps, 'upgrade_failed', { error: message(error) });
     }
