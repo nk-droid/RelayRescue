@@ -101,6 +101,7 @@ export const devvitDeps: Deps = {
     submitPost: async (post) => {
       const made = await reddit.submitCustomPost({
         ...post,
+        subredditName: context.subredditName,
         entry: 'default',
       });
       return { id: made.id };

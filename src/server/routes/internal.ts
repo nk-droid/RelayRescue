@@ -60,6 +60,12 @@ export const createInternal = (deps: Deps): Hono => {
     }
   };
 
+  /** Devvit form submissions arrive wrapped in `{ values: { ... } }`; accept flat JSON too. */
+  const formValues = async (c: Context): Promise<Record<string, unknown>> => {
+    const body = await json(c);
+    return isRecord(body.values) ? body.values : body;
+  };
+
   /**
    * The five-minute dispatcher (Section 8.4): open today, close and archive
    * earlier days, publish if enabled, release stale leases, prune old days.
@@ -126,11 +132,16 @@ export const createInternal = (deps: Deps): Hono => {
     return c.json<TaskResponse>({}, 200);
   });
 
-  /** Installing prepares content only; posting waits for a moderator. */
+  /** Installing prepares content and publishes today's parcel if enabled. */
   internal.post('/triggers/install', async (c) => {
     try {
       await ensureManifest(deps, today());
-      await logOp(deps, 'installed', { postingEnabled: false });
+      const pub = await publishDay(deps, today());
+      const settings = await getSettings(deps);
+      await logOp(deps, 'installed', {
+        postingEnabled: settings.postingEnabled,
+        publication: pub.state,
+      });
     } catch (error) {
       await logOp(deps, 'install_failed', { error: message(error) });
     }
@@ -140,6 +151,7 @@ export const createInternal = (deps: Deps): Hono => {
   internal.post('/triggers/upgrade', async (c) => {
     try {
       await ensureManifest(deps, today());
+      await publishDay(deps, today());
     } catch (error) {
       await logOp(deps, 'upgrade_failed', { error: message(error) });
     }
@@ -220,7 +232,7 @@ export const createInternal = (deps: Deps): Hono => {
     if (!(await isMod())) {
       return c.json<UiResponse>({ showToast: 'Moderators only' }, 200);
     }
-    const body = await json(c);
+    const body = await formValues(c);
     const flag = (name: string, fallback: boolean): boolean =>
       typeof body[name] === 'boolean' ? (body[name] as boolean) : fallback;
     const next = await transact(deps, [K.settings], async () => {
@@ -242,6 +254,23 @@ export const createInternal = (deps: Deps): Hono => {
       version: next.version,
       via: 'menu',
     });
+    if (next.postingEnabled && !next.postingPaused) {
+      try {
+        const pub = await publishDay(deps, today());
+        const sub = deps.context().subredditName ?? '';
+        if (pub.state === 'PUBLISHED' && pub.postId) {
+          return c.json<UiResponse>(
+            {
+              showToast: "Daily posts are on. Today's parcel is live.",
+              navigateTo: `https://www.reddit.com/r/${sub}/comments/${pub.postId.replace(/^t3_/, '')}/`,
+            },
+            200
+          );
+        }
+      } catch (error) {
+        await logOp(deps, 'setup_post_failed', { error: message(error) });
+      }
+    }
     return c.json<UiResponse>(
       {
         showToast: next.postingEnabled
@@ -362,7 +391,7 @@ export const createInternal = (deps: Deps): Hono => {
     if (!(await isMod())) {
       return c.json<UiResponse>({ showToast: 'Moderators only' }, 200);
     }
-    const body = await json(c);
+    const body = await formValues(c);
     const picked = Array.isArray(body.recovery)
       ? body.recovery[0]
       : body.recovery;

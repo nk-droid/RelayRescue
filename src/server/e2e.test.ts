@@ -848,4 +848,29 @@ describe('analytics counters', () => {
     assert.equal(status.metrics['share_copied|result'], 1);
     assert.doesNotMatch(JSON.stringify(status.metrics), /t2_/);
   });
+
+  it('publishes automatically on install, upgrade, and dispatch and handles Devvit form values', async () => {
+    const w = createWorld('2026-12-03T09:00:00Z');
+    const c = client(w);
+    assert.equal(w.posts.length, 0);
+    await c.internal('/triggers/install');
+    assert.equal(w.posts.length, 1);
+    await c.internal('/triggers/upgrade');
+    await c.internal('/scheduler/dispatch');
+    assert.equal(w.posts.length, 1);
+
+    const disableRes = await c.internal('/form/setup', {
+      values: { postingEnabled: false, postingPaused: false, gameplayPaused: false },
+    });
+    assert.equal(disableRes.status, 200);
+    w.clock.now = Date.parse('2026-12-04T00:02:00Z');
+    await c.internal('/scheduler/dispatch');
+    assert.equal(w.posts.length, 1);
+
+    const enableRes = await c.internal('/form/setup', {
+      values: { postingEnabled: true, postingPaused: false, gameplayPaused: false },
+    });
+    assert.equal(enableRes.status, 200);
+    assert.equal(w.posts.length, 2);
+  });
 });

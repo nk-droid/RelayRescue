@@ -179,7 +179,7 @@ export type PublicationRecord = {
 export type SettingsRecord = AdminSettings;
 
 export const DEFAULT_SETTINGS: SettingsRecord = {
-  postingEnabled: false,
+  postingEnabled: true,
   gameplayPaused: false,
   postingPaused: false,
   disabledTemplates: [],
