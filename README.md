@@ -83,3 +83,7 @@ The unit tests include the specification's checked scoring example (care score 7
 - Platform Redis exposes no memory statistic, so the 50 MB storage budget is enforced by design (compact records, raw input logs discarded after verification, 7–30 day retention on every key) rather than measured at runtime.
 - `/internal/*` endpoints are reached only by the platform; menu and form handlers also re-check that the caller moderates the subreddit.
 - Supported clients: current Reddit web and the Reddit mobile apps that run Devvit Web interactive posts. Other clients get the text fallback with the day key.
+
+## License
+
+[BSD-3-Clause](https://github.com/nk-droid/RelayRescue/blob/main/LICENSE)
