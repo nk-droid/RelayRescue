@@ -26,7 +26,6 @@ import {
   openPrivacy,
   openReport,
   openSettings,
-  openShare,
 } from './panels.ts';
 import { Play, setupFrom } from './Play.ts';
 
@@ -60,7 +59,7 @@ export class App {
         this.boot?.post.canonicalUrl && openUrl(this.boot.post.canonicalUrl),
       onOpenToday: () =>
         this.boot?.post.canonicalUrl && openUrl(this.boot.post.canonicalUrl),
-      onShare: () => this.shareToday(),
+      onShare: (btn) => void this.shareResult(btn),
     });
     this.play = new Play({
       loadHost: async () => {
@@ -75,7 +74,7 @@ export class App {
       onTraining: () => void this.startTraining(),
       onReplay: (setup, manifest, stamps) =>
         void this.startReplay(setup, manifest, stamps),
-      onShare: (text) => openShare(text, this.boot?.post.canonicalUrl ?? null),
+      onShare: (btn, dayKey) => void this.shareResult(btn, dayKey),
       onSound: () => this.toggleSound(),
       onExpired: () => void this.refresh().catch(() => undefined),
     });
@@ -452,15 +451,28 @@ export class App {
     });
   }
 
-  private shareToday(): void {
-    const b = this.boot;
-    const hop = b?.personal?.hop;
-    const j = b?.personal?.journey;
-    if (!b || !hop) return;
-    const status = j?.receiver?.message ?? 'Next receiver pending';
-    openShare(
-      `Relay Rescue — ${formatDay(b.day.dayKey)}: safe hand #${hop.number}, care ${hop.careScore}. ${status}.`,
-      b.post.canonicalUrl
-    );
+  private async shareResult(
+    btn: HTMLButtonElement,
+    dayKey?: string
+  ): Promise<void> {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const label = btn.querySelector('span:last-child');
+    const prev = label?.textContent ?? 'Share';
+    if (label) label.textContent = 'Posting…';
+    try {
+      await api.share(dayKey ?? this.boot?.day.dayKey);
+      toast('Posted to thread');
+      if (label) label.textContent = 'Shared!';
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'IDEMPOTENCY_CONFLICT') {
+        toast('Already shared on this thread');
+        if (label) label.textContent = 'Shared!';
+        return;
+      }
+      toast(errorCopy(error instanceof ApiError ? error.code : 'NETWORK').title);
+      btn.disabled = false;
+      if (label) label.textContent = prev;
+    }
   }
 }

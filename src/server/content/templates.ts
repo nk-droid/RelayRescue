@@ -234,5 +234,89 @@ export const TEMPLATES: Template[] = [
   },
 ];
 
+const BASE_TEMPLATES: readonly Template[] = [...TEMPLATES];
+
+const CYCLE_PREFIXES: readonly string[] = [
+  'Morning',
+  'Midday',
+  'Lantern',
+  'Highland',
+  'Harbor',
+  'Twilight',
+];
+
+const SLOT_TITLES: readonly string[] = [
+  'canvas parcel route',
+  'porcelain courier run',
+  'iron-bound crate drop',
+  'crosswind loft pass',
+  'center-ring catch',
+  'express rail arc',
+  'jubilee relay toss',
+  'drafty teacup flight',
+  'tight-margin anvil',
+  'swift porcelain dash',
+  'gale-braced freight',
+  'pinpoint china toss',
+  'bullet crate run',
+  'starlight gala drop',
+];
+
+const ROUND_OFFSETS: readonly {
+  flipSide: boolean;
+  yDelta: number;
+  angleDelta: number;
+  speedDelta: number;
+  windScale: number;
+  netDelta: number;
+}[] = [
+  { flipSide: true, yDelta: -0.02, angleDelta: 2, speedDelta: -0.02, windScale: -1, netDelta: 0.01 },
+  { flipSide: false, yDelta: 0.02, angleDelta: -2, speedDelta: 0.01, windScale: 0.85, netDelta: 0 },
+  { flipSide: true, yDelta: 0, angleDelta: 3, speedDelta: -0.03, windScale: -0.9, netDelta: 0.02 },
+  { flipSide: false, yDelta: -0.01, angleDelta: 1, speedDelta: -0.01, windScale: 1.05, netDelta: 0.01 },
+  { flipSide: true, yDelta: 0.01, angleDelta: -1, speedDelta: -0.02, windScale: -0.8, netDelta: 0 },
+  { flipSide: false, yDelta: -0.02, angleDelta: 2, speedDelta: 0.02, windScale: 0.95, netDelta: 0.02 },
+];
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+ROUND_OFFSETS.forEach((cfg, roundIdx) => {
+  const prefix = CYCLE_PREFIXES[roundIdx] ?? `Cycle ${roundIdx + 2}`;
+  const tag = `w${roundIdx + 2}`;
+  BASE_TEMPLATES.forEach((base, slotIdx) => {
+    const flip = cfg.flipSide !== (base.launch.side === 'right');
+    const side: 'left' | 'right' = flip ? 'right' : 'left';
+    const x0 = side === 'left' ? 0.05 : 0.95;
+    const y0 = round2(Math.min(0.74, Math.max(0.6, base.launch.y0 + cfg.yDelta)));
+    const a: [number, number, number] = [
+      Math.max(8, base.launch.angles[0] + cfg.angleDelta),
+      base.launch.angles[1] + cfg.angleDelta,
+      Math.min(62, base.launch.angles[2] + cfg.angleDelta),
+    ];
+    const s: [number, number, number] = [
+      round2(base.launch.speeds[0] + cfg.speedDelta),
+      round2(base.launch.speeds[1] + cfg.speedDelta),
+      round2(base.launch.speeds[2] + cfg.speedDelta),
+    ];
+    const windSign = base.windAx === 0 ? 0 : round2(base.windAx * cfg.windScale);
+    const noun = SLOT_TITLES[slotIdx] ?? base.title.toLowerCase();
+    TEMPLATES.push({
+      ...base,
+      id: `${base.id}-${tag}`,
+      title: `${prefix} ${noun}`,
+      hook: `${base.hook} (${prefix} shift, route ${slotIdx + 1}.)`,
+      windAx: windSign,
+      netWidth: round2(Math.min(0.32, base.netWidth + cfg.netDelta)),
+      launch: {
+        side,
+        x0,
+        y0,
+        angles: a,
+        speeds: s,
+      },
+    });
+  });
+});
+
 /** The authored fallback when a day's choice fails certification. */
 export const FALLBACK_TEMPLATE_ID = 'padded-standard';

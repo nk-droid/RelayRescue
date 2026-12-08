@@ -186,6 +186,8 @@ export const api = {
       confirm: 'DELETE',
       idempotencyKey: newKey(),
     }),
+  share: (dayKey?: string) =>
+    request<{ posted: boolean }>('/share', dayKey ? { dayKey } : {}),
   admin: {
     status: () => request<AdminStatus>('/admin/status'),
     settings: (patch: Partial<Omit<AdminSettings, 'version'>>) =>

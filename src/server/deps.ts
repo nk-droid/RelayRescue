@@ -66,6 +66,7 @@ export type RedditLike = {
   /** Recent posts by this app, newest first, for reconciliation. */
   recentAppPosts(limit: number): Promise<SeenPost[]>;
   isModerator(username: string): Promise<boolean>;
+  submitComment(postId: string, text: string): Promise<void>;
 };
 
 /** Who is asking, and from which post. Never from the request body. */

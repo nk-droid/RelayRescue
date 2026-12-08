@@ -873,4 +873,20 @@ describe('analytics counters', () => {
     assert.equal(enableRes.status, 200);
     assert.equal(w.posts.length, 2);
   });
+
+  it('shares a completed daily result directly to the thread once', async () => {
+    const w = createWorld('2026-12-03T09:00:00Z');
+    const c = client(w);
+    await enablePosting(c);
+    await c.err('ann', 'POST', '/api/share', {}, 'INVALID_INPUT');
+    await relayTurn(c, w, 'ann');
+    const first = await c.ok<{ posted: boolean }>('ann', 'POST', '/api/share', {});
+    assert.equal(first.posted, true);
+    assert.equal(w.comments.length, 1);
+    assert.equal(w.comments[0]?.postId, 't3_p1');
+    assert.match(w.comments[0]?.text ?? '', /u\/ann/);
+    assert.match(w.comments[0]?.text ?? '', /safe hand #1/);
+    await c.err('ann', 'POST', '/api/share', {}, 'IDEMPOTENCY_CONFLICT');
+    assert.equal(w.comments.length, 1);
+  });
 });

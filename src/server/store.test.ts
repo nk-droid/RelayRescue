@@ -11,6 +11,7 @@ const depsWith = (redis = createMemoryRedis()): Deps => ({
     submitPost: async () => ({ id: 't3_x' }),
     recentAppPosts: async () => [],
     isModerator: async () => false,
+    submitComment: async () => undefined,
   },
   context: () => ({
     userId: undefined,

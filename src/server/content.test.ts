@@ -9,16 +9,28 @@ import {
 } from './content/certify.ts';
 import catalogJson from './content/catalog.json' with { type: 'json' };
 import { TEMPLATES, type Template } from './content/templates.ts';
+import { addDays } from '../shared/dates.ts';
+import { chooseContent } from './core/days.ts';
 import { ENGINE_VERSION } from '../shared/core/constants.ts';
 import { TRAINING, trainingSetup } from '../shared/content/training.ts';
 
 const catalog = catalogJson as Catalog;
 
 describe('content certification (AT-21)', () => {
-  it('ships at least 14 certified manifests built by this engine', () => {
+  it('ships more than 90 certified manifests built by this engine', () => {
     assert.equal(catalog.engineVersion, ENGINE_VERSION);
-    assert.ok(catalog.templates.length >= 14);
+    assert.ok(catalog.templates.length > 90);
+    assert.equal(catalog.templates.length, 98);
     assert.equal(catalog.templates.length, TEMPLATES.length);
+    assert.equal(new Set(TEMPLATES.map((t) => t.id)).size, TEMPLATES.length);
+    assert.equal(new Set(TEMPLATES.map((t) => t.title)).size, TEMPLATES.length);
+  });
+
+  it('produces 98 unique daily challenges across 98 consecutive days', () => {
+    const chosen = Array.from({ length: 98 }, (_, i) =>
+      chooseContent(addDays('2026-12-03', i), []).template.id
+    );
+    assert.equal(new Set(chosen).size, 98);
   });
 
   it('gives every shipped choice three robust witnesses that replay', () => {

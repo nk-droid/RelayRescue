@@ -78,7 +78,7 @@ export type PlayHooks = {
     manifest: DailyManifest | null,
     stamps: string[]
   ) => void;
-  onShare: (text: string) => void;
+  onShare: (btn: HTMLButtonElement, dayKey?: string) => void;
   onSound: () => void;
   onExpired: () => void;
 };
@@ -1565,7 +1565,6 @@ export class Play {
     });
     window.setTimeout(() => sfx.stamp(), 250);
     if (r.delivered) sfx.deliver();
-    const share = `Relay Rescue — ${new Date(r.committedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}: safe hand #${r.hopNumber}, care ${r.careScore}. ${r.delivered ? 'Delivered!' : (copy?.title ?? 'Next receiver pending')}.`;
     this.setTab(4);
     this.setPills();
     const max = window.innerWidth < 340 ? 2 : window.innerWidth < 460 ? 3 : 4;
@@ -1629,9 +1628,19 @@ export class Play {
               { icon: 'practice', label: 'Replay: try the catch again' }
             )
           : null,
-        button('Share', 'secondary', () => this.hooks.onShare(share), {
-          icon: 'share',
-        })
+        button(
+          'Share',
+          'secondary',
+          (e) => {
+            if (e.currentTarget instanceof HTMLButtonElement) {
+              this.hooks.onShare(
+                e.currentTarget,
+                s && 'manifest' in s ? s.manifest?.dayKey : undefined
+              );
+            }
+          },
+          { icon: 'share' }
+        )
       )
     );
   }

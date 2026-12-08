@@ -42,7 +42,7 @@ export type HomeHooks = {
   onModerator: () => void;
   onDiscuss: () => void;
   onOpenToday: () => void;
-  onShare: () => void;
+  onShare: (btn: HTMLButtonElement) => void;
 };
 
 /** A cream chip with a glyph and a few words; never colour alone. */
@@ -557,9 +557,16 @@ export class Home {
             label: 'Replay: try the catch again',
           }),
           training,
-          button('Share', 'secondary', () => this.hooks.onShare(), {
-            icon: 'share',
-          })
+          button(
+            'Share',
+            'secondary',
+            (e) => {
+              if (e.currentTarget instanceof HTMLButtonElement) {
+                this.hooks.onShare(e.currentTarget);
+              }
+            },
+            { icon: 'share' }
+          )
         )
       );
       return block;

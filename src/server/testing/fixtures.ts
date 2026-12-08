@@ -11,6 +11,7 @@ export type TestWorld = {
   redis: MemoryRedis;
   clock: { now: number };
   posts: { title: string; postData: Record<string, unknown>; id: string }[];
+  comments: { postId: string; text: string }[];
   as: (user: string | null, postId?: string) => void;
   mods: Set<string>;
   failNextPost: (mode: 'before' | 'after' | null) => void;
@@ -29,6 +30,7 @@ export const createWorld = (start: string): TestWorld => {
   };
   let seq = 0;
   const posts: TestWorld['posts'] = [];
+  const comments: TestWorld['comments'] = [];
   const mods = new Set<string>(['mod']);
   let failMode: 'before' | 'after' | null = null;
   const deps: Deps = {
@@ -53,6 +55,9 @@ export const createWorld = (start: string): TestWorld => {
             createdAt: clock.now - i,
           })),
       isModerator: async (username) => mods.has(username),
+      submitComment: async (postId, text) => {
+        comments.push({ postId, text });
+      },
     },
     context: () => ctx,
     now: () => clock.now,
@@ -63,6 +68,7 @@ export const createWorld = (start: string): TestWorld => {
     redis,
     clock,
     posts,
+    comments,
     mods,
     failNextPost: (mode) => {
       failMode = mode;

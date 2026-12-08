@@ -19,7 +19,7 @@ import {
   isInt,
   isRecord,
 } from '../../shared/core/serialization.ts';
-import { dayKeyOf, isDayKey } from '../../shared/dates.ts';
+import { dayKeyOf, formatDay, isDayKey } from '../../shared/dates.ts';
 import type { Deps } from '../deps.ts';
 import {
   ensureManifest,
@@ -717,6 +717,68 @@ export const createApi = (deps: Deps): Hono => {
       applied: done,
     });
     return c.json({ withdrawn: done, auditId, serverNow: iso(deps.now()) });
+  });
+
+  api.post('/share', async (c) => {
+    const actor = actorOf();
+    await limited(actor.id, 'mutation');
+    const body = await bodyOf(c, ['dayKey'], []);
+    const ctx = deps.context();
+    const route = await routeOf(deps, ctx.postId);
+    if (route?.state === 'REMOVED') {
+      refuse('POST_REMOVED', 'This post was removed.');
+    }
+    const requestedDay = body.dayKey;
+    if (requestedDay !== undefined && !isDayKey(requestedDay)) {
+      refuse('INVALID_INPUT', 'Unknown day.');
+    }
+    const dayKey =
+      route?.dayKey ??
+      (typeof requestedDay === 'string' ? requestedDay : today());
+    const manifest = await ensureManifest(deps, dayKey);
+    const personal = await personalDay(deps, actor.id, manifest);
+    const hop = personal.hop;
+    if (!hop) {
+      return refuse(
+        'INVALID_INPUT',
+        'Send a safe catch before sharing your result to the thread.'
+      );
+    }
+    const postId = ctx.postId ?? (await canonicalPost(deps, dayKey));
+    if (!postId) {
+      return refuse(
+        'CONTENT_UNAVAILABLE',
+        'The daily post is not open for comments yet.'
+      );
+    }
+    const claimed = await transact(deps, [K.shared(dayKey)], async () => {
+      const existing = await deps.redis.hGet(K.shared(dayKey), actor.id);
+      if (existing) {
+        return { value: false, writes: async () => undefined };
+      }
+      return {
+        value: true,
+        writes: async (tx) => {
+          await tx.hSet(K.shared(dayKey), { [actor.id]: '1' });
+          await tx.expire(K.shared(dayKey), TTL.month);
+        },
+      };
+    });
+    if (!claimed) {
+      refuse('IDEMPOTENCY_CONFLICT', 'Result already shared to this thread.');
+    }
+    const status =
+      personal.journey?.receiver?.message ?? 'Next receiver pending';
+    const author = actor.name ? `u/${actor.name}` : 'Safe hand';
+    const text = `${author} · Relay Rescue — ${formatDay(dayKey)}: safe hand #${hop.number}, care ${hop.careScore}. ${status}.`;
+    try {
+      await deps.reddit.submitComment(postId, text);
+    } catch {
+      await deps.redis.hDel(K.shared(dayKey), [actor.id]).catch(() => undefined);
+      refuse('BUSY_RETRY', 'Could not post your comment right now.');
+    }
+    await countEvent(deps, dayKey, 'share_posted', 'result');
+    return c.json({ posted: true });
   });
 
   return api;

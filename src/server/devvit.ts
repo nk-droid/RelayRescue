@@ -131,6 +131,10 @@ export const devvitDeps: Deps = {
         (m) => m.username.toLowerCase() === username.toLowerCase()
       );
     },
+    submitComment: async (postId, text) => {
+      const id = postId.startsWith('t3_') ? postId : `t3_${postId}`;
+      await reddit.submitComment({ id: id as `t3_${string}`, text });
+    },
   },
   context: () => ({
     userId: context.userId,

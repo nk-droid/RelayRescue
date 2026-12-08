@@ -16,6 +16,7 @@ export const CLIENT_EVENTS = {
   next_day_recap_viewed: ['sent', 'tried'],
   share_previewed: ['result'],
   share_copied: ['result'],
+  share_posted: ['result'],
 } as const;
 
 export type ClientEvent = keyof typeof CLIENT_EVENTS;
