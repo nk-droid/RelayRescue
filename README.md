@@ -1,88 +1,125 @@
 # Relay Rescue
 
-An asynchronous cooperative catching game for Reddit, built with Devvit Web, Phaser, Hono and TypeScript.
+**Catch what someone sent. Give the next person a fair chance.**
 
-Catch what someone sent. Give the next person a fair chance. Every day the community passes real parcels from player to player inside one daily post. You catch the parcel the previous player launched, then choose how it flies to the next player. Every completed handoff adds a verified stamp to the same parcel, and the twelfth safe hand delivers it.
+Relay Rescue is a daily cooperative catching game that runs inside Reddit posts. Catch a parcel, choose its next flight, and leave it for another player. Your launch becomes their actual incoming catch. Every completed handoff adds a stamp to the same parcel; twelve safe hands deliver it.
 
-## How it plays
+![Relay Rescue training gameplay: adjust the cloth catcher, soften the net and cushion a flying parcel safely](https://raw.githubusercontent.com/nk-droid/RelayRescue/main/docs/media/overview.gif)
 
-- **Catch.** Drag the gold handle (or use the arrow keys) to place the catcher, pick a tension from soft to firm (the slider, or `[` and `]`), then press Ready (Space). You can keep steering while the parcel flies.
-- **The tradeoff.** A soft net needs room to stop a parcel and can bottom out on the floor. A firm net stops it fast but can jolt it harder than the parcel can take. Catch near the middle so it does not slide off the side. Each failure names one cause and one hint: _Move left_, _Try softer_, _Give the net more room_ or _Catch closer to the center_.
-- **Care score.** A safe catch scores 50–100 from how gentle the stop was, how much room was left and how centred it landed. A failure has no score, only its cause.
-- **Send it on.** A safe catch is saved but is not yet a stamp. Choose one of nine certified launches (three angles × three powers); that is exactly how the next receiver's parcel will fly. Sending commits the catch and the launch together.
-- **Come back.** Your journey shows, from server evidence only, whether the next receiver is pending, has it reserved, caught it, or whether the day closed first. Twelve safe hands deliver the parcel.
-- **Fair play.** One reservation per account per day, three tries on the same parcel, a three-minute lease and a 45-second ticket per try. Training parcels and practice are unlimited and never count.
+![Built on Reddit Devvit Web](https://img.shields.io/badge/Reddit-Devvit%20Web-FF4500?logo=reddit&logoColor=white)
+![Phaser 4](https://img.shields.io/badge/Phaser-4-8A2BE2)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)
 
-The day runs on UTC: a new manifest opens at 00:00 UTC (05:30 IST), and new reservations stop 90 seconds before the reset.
+**12 safe hands** · **9 outgoing launches** · **98 daily templates** · **3 parcel types** · **7 collectible stamp designs** · **unlimited practice**
 
-## Features
+[Play today's parcel](https://www.reddit.com/r/relay_rescue_dev/new/) · [Reddit app](https://developers.reddit.com/apps/relay-rescue) · [Community](https://www.reddit.com/r/relay_rescue_dev/)
 
-- One canonical daily post with an inline feed card, posted by a publication outbox after a moderator turns daily posting on
-- A real persisted relay: oldest-first queue, conditional claims, leases that never extend, staged catches and atomic catch-and-send commits
-- A deterministic 120 Hz catch engine shared by client and server; the server replays every official input log and never trusts a client score
-- Fourteen certified daily manifests (padded, porcelain and heavy parcels; wind, narrow-net and express days) with three still-catcher witnesses for every launch
-- An animated postal workshop: themed rooms, a pneumatic launcher, a catcher cart with a cloth net, stamped parcels, arc previews and spring catch animations
-- Truthful receiver status with 30-second polling while the journey is open, a twelve-slot journey tag, a seven-day passport and a dismissible yesterday recap
-- Tutorial with a ghost catcher, training parcels, practice on today's parcel and "Try the catch again"
-- Old posts become frozen final reports that never join a live queue
-- Report, delete-my-contribution and delete-all-my-data flows; moderator withdrawal of a whole chain with replacement allowances
-- A picture-first interface: parcel badges with a fragility meter, try pips, a draining reservation ring, a twelve-stamp road to delivery and illustrated how-it-works steps; the full rules live behind Help
-- Full keyboard and touch play, reduced motion, high contrast, 44px targets, mute, and icons plus text on every status
-- Synthesized sound only; no audio files, no external services, no LLM
+---
 
-## How it is built
+## Catch. Care. Pass it on.
 
-| Folder                | What it holds                                                                                |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| `src/shared/core`     | The engine: constants, rounding, fixed-tick flight, contact, bounded absorber, score, replay |
-| `src/shared/content`  | Authored training parcels                                                                    |
-| `src/server/content`  | Authored templates, the certification search and the shipped `catalog.json`                  |
-| `src/server/core`     | Days, reservations and tickets, hops, journeys, posts outbox, privacy, metrics               |
-| `src/server/routes`   | `api.ts` (player and moderator endpoints) and `internal.ts` (scheduler, triggers, menu)      |
-| `src/client/board`    | The Phaser room: painted backdrop, catcher, parcel, arcs and outcome animations              |
-| `src/client/ui`       | DOM screens in vanilla TypeScript: home, play, journey, panels                               |
-| `src/client/splash.*` | The lightweight inline feed card                                                             |
-| `public/assets`       | Hand-authored SVG art: emblem, three parcels, seven stamps and illustrations                 |
+1. **Place the net.** Drag the catcher's round handle beneath the incoming arc. A ghost hint helps you learn the first catch.
+2. **Find the right tension.** A soft net cushions the parcel but needs room to stop. A firm net stops quickly but can jolt a fragile delivery. Press **Ready**, then keep steering while it flies.
+3. **Choose the next flight.** A safe catch is saved, but it is not yet a stamp. Pick one of three angles and three powers, then press **Send**. That exact launch goes to the next receiver.
+4. **Follow its journey.** Come back to see the parcel's progress. Players take turns asynchronously; you do not have to be online together.
 
-All numbers live in `src/shared/core/constants.ts` under `ENGINE_VERSION`. State is quantized to 10⁻⁶ after every authoritative calculation, so the client's real-time run and the server's replay agree exactly; the unit tests check this with an uneven frame rate. Phaser only draws what the engine decided.
+If nobody has sent an eligible parcel yet, a starter parcel lets the first player begin a chain. You cannot receive your own outgoing handoff.
 
-Content is certified offline: a search over still catcher configurations, run with the production engine, finds at least three solutions with 10% clearance on shock, compression and side limits for each of the nine launches. The server only replays those witnesses before freezing a day's manifest, and falls back to the authored standard if anything fails. Changing a number means a new engine or content version; a stored manifest never changes.
+## Every parcel needs a different touch
 
-Persistence uses Devvit Redis with WATCH/MULTI/EXEC transactions for every claim and commit (three retries with jitter, then `BUSY_RETRY` with no side effects), sorted sets for queues and leases, and indexed keys so cleanup and deletion never need a SCAN. Mutations carry idempotency keys: the same key and payload return the same result, a different payload returns `IDEMPOTENCY_CONFLICT`.
+| Parcel        | The catch                                                                              |
+| ------------- | -------------------------------------------------------------------------------------- |
+| **Padded**    | A friendly starting point for learning placement and tension.                          |
+| **Porcelain** | More sensitive to shock. A hard stop can break an otherwise accurate catch.            |
+| **Heavy**     | More weight to absorb. Leave enough space and choose enough tension to stop it safely. |
 
-## Commands
+Wind nudges the flight sideways, narrower catchers demand better centring, and express days send flatter, faster arcs. Moving the net changes both where you meet the parcel and how much room it has to stop.
 
-Node 24 or newer.
+**Care scores** range from 50 to 100 for a safe catch. The result explains three things: how gentle the stop was, how much room remained and how centrally the parcel landed. A failed catch gives a cause and a useful hint, such as **Try softer**, **Move left** or **Give the net more room**.
+
+![A successful training catch with a 71 care score, broken down into gentle stop, room to spare and centring](https://raw.githubusercontent.com/nk-droid/RelayRescue/main/docs/media/care-score.jpg)
+
+## One parcel, twelve safe hands
+
+The journey belongs to the parcel. Each committed catch-and-send leaves a verified stamp on its twelve-slot trail. The twelfth safe hand completes delivery.
+
+Receiver status reflects what has actually happened: **pending**, **reserved**, **caught**, or **the day closed first**. A waiting parcel stays visibly pending. Check its journey later for the next receiver's progress.
+
+![A saved parcel journey with one of twelve safe hands and the next receiver still pending](https://raw.githubusercontent.com/nk-droid/RelayRescue/main/docs/media/journey.jpg)
+
+| Mode                  | What to expect                                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Official daily**    | One reservation per Reddit account per day, with three attempts on the same parcel. A completed catch-and-send advances the shared relay. |
+| **Training**          | Learn placement, tension and catching with a ghost hint. Unlimited; uses no official attempt and adds no stamps.                          |
+| **Replay / practice** | Try today's catch again or practise an older day's challenge. Results stay out of the official relay.                                     |
+
+An official reservation lasts **three minutes**, with a **45-second ticket per attempt** inside that lease. Leaving an issued attempt unfinished still consumes that try. Practice is there whenever you want another go without risking a community turn.
+
+## A new delivery every day
+
+A new daily opens at **00:00 UTC / 05:30 IST**, with its own Reddit post, parcel, workshop theme and flight conditions. The rotation has **98 template entries**, built around padded, porcelain and heavy parcels with standard, fragile, heavy, breeze, narrow, express and celebration variations.
+
+The day's challenge stays fixed once it opens. New reservations stop **90 seconds before reset**. When the day closes, the dated post becomes a final report with practice access; it never silently joins tomorrow's queue. Use the community's **New** feed to find the current open relay.
+
+![The express route daily parcel card inside a dated Reddit post](https://raw.githubusercontent.com/nk-droid/RelayRescue/main/docs/media/daily-post.jpg)
+
+## Collect your stamps
+
+Your **seven-day passport** records your daily participation, and yesterday's recap lets you check the community's progress. Completed sends unlock new stamp designs in **Settings**:
+
+| Design                 | Unlock                   |
+| ---------------------- | ------------------------ |
+| Swallow · Heart · Star | Available from the start |
+| Leaf                   | 1 completed send         |
+| Anchor                 | 3 completed sends        |
+| Moon                   | 5 completed sends        |
+| Crown                  | 10 completed sends       |
+
+Stamp designs are cosmetic. They do not change the catch or make a launch easier. Stamps are anonymous by default; **Name on my stamps** lets you choose whether to show your name.
+
+## Built for Reddit
+
+- **A shared daily post.** Preview the parcel in the feed, launch the game and discuss the day's catch in the same thread.
+- **A relay between visits.** A real saved parcel connects players arriving at different times, with a common delivery goal instead of a live lobby.
+- **Share your delivery.** Choose **Share** to post a delivery snapshot to the daily thread. The game avoids duplicate shares from the same account on that day.
+- **Community progress.** Track handoffs, deliveries and the longest chain, then return to your own parcel's journey.
+
+## Controls and comfort
+
+| Action                     | Touch / mouse                           | Keyboard                               |
+| -------------------------- | --------------------------------------- | -------------------------------------- |
+| Place or steer the catcher | Drag the round handle                   | Arrow keys                             |
+| Set net tension            | Soft–firm slider                        | `[` and `]`                            |
+| Launch the incoming parcel | **Ready**                               | `Space`                                |
+| Select an outgoing flight  | Angle and power controls, then **Send** | Tab between controls and activate them |
+
+**Settings** includes sound, motion (**Device**, **Reduced**, **Full**), high contrast, stamp design and name visibility. Sound is synthesized and never the only cue. **Help** explains the rules; **My data** explains retention and offers contribution or account-data deletion. Removing a contribution withdraws the affected parcel journeys rather than changing their history silently.
+
+## Fair play
+
+The client and server share one deterministic catch engine. Official attempts are replayed on the server; a client-submitted score cannot create a stamp. Certified outgoing options have checked catch solutions, and a saved catch becomes a handoff only when sending commits successfully.
+
+## For moderators
+
+Install the app on your community, then use **Relay Rescue: Daily post setup** in the subreddit menu or the in-game **Moderator console**. Daily posting defaults to on for a new installation; installation prepares today's parcel and publishes it when posting is enabled. Existing settings are respected on upgrades.
+
+You can pause future posting, pause official play while keeping practice open, inspect today's publication and recover a failed outbox. Reports, journey withdrawal and retiring content from future days are available in the console. The scheduler checks operations every five minutes and prepares tomorrow's manifest at 23:50 UTC.
+
+## Development
+
+Built with **Devvit Web, Phaser 4, TypeScript, Hono, Vite and Devvit Redis**. Requires **Node.js 24+**.
 
 ```sh
-npm install
-npm run build        # build the client and server
-npm run test:types   # type-check
+npm ci
+npm run build
+npm run test:types
 npm run lint
-npm run test:unit    # engine, scoring, certification, relay rules and end-to-end tests
-npm run dev          # devvit playtest
-npm run deploy       # run every check, then devvit upload
+npm run test:unit
+npm run dev          # Devvit playtest on your configured test subreddit
 ```
 
-The unit tests include the specification's checked scoring example (care score 78), the full acceptance list that can run without a Reddit client (solo first player, real handoffs, three tries, lost tickets, input validation, slew, concurrent claims, double sends, changed payloads, abandoned drafts, expiry races, midnight rollover, old posts, duplicate schedulers, unknown post outcomes, removed posts, deletion, forged admin calls, twelve-hop delivery, a three-day community and bounded storage).
-
-## Moderator tools
-
-- **Relay Rescue: Daily post setup** (subreddit menu) turns the 00:00 UTC post on or off, pauses posting, or pauses official play. Installing the app never posts on its own.
-- **Relay Rescue: Post today's parcel** runs the same publisher the scheduler uses; it cannot create a second post for a day.
-- **Relay Rescue: Today's status** shows posting state, the manifest and certification id, the outbox and recent operations, and applies an outbox recovery: look again, confirm no post exists so a retry may run, or bind a specific post as canonical.
-- In the game, moderators also get a **Moderator console**: the same switches, a publish button, recovery actions, withdrawing a journey by id, retiring the day's content from future days, reports and today's counters.
-- A scheduler task runs every five minutes (open today, close and archive earlier days, publish if enabled, release stale leases, prune old days); another freezes tomorrow's manifest at 23:50 UTC. Every gameplay cutoff is also enforced from the clock, so a late scheduler never extends a day.
-
-## Platform notes and gaps
-
-- Posting uses `reddit.submitCustomPost`; an uncertain result moves to `NEEDS_REVIEW` and is reconciled against recent app posts by exact title. A Redis lock is not exactly-once posting, so the app never reposts blindly.
-- `onPostDelete` and `onModAction` (`removelink`, `spamlink`) mark a post removed, purge its copied title and block gameplay from it.
-- Realtime is not used. Journeys poll at most every 30 seconds while visible.
-- The specification suggests a React shell and Canvas 2D; this build uses vanilla TypeScript DOM screens and Phaser 4, keeping every rule, number, endpoint and data shape.
-- Platform Redis exposes no memory statistic, so the 50 MB storage budget is enforced by design (compact records, raw input logs discarded after verification, 7–30 day retention on every key) rather than measured at runtime.
-- `/internal/*` endpoints are reached only by the platform; menu and form handlers also re-check that the caller moderates the subreddit.
-- Supported clients: current Reddit web and the Reddit mobile apps that run Devvit Web interactive posts. Other clients get the text fallback with the day key.
+`npm run deploy` runs the type, lint and unit checks before uploading. See [Development and operations](https://github.com/nk-droid/RelayRescue/blob/main/docs/DEVELOPMENT.md) for architecture, content certification, moderation and platform details.
 
 ## License
 
